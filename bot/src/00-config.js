@@ -86,7 +86,7 @@
     /* safety */
     killMargin: 0.9,        // metres of clearance we keep from the ball
     safetyHorizon: 0.8,     // seconds of the future we check for danger
-    grabRange: 9.0,         // metres: the grapple reaches roughly this far
+    grabRange: 8.0,         // metres: the grapple reaches roughly this far
 
     /* controller */
     maxSpeed: 9.0,          // m/s we try not to exceed horizontally
