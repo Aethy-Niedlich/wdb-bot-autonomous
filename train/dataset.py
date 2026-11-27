@@ -78,6 +78,8 @@ def load_dataset(
     features: list[np.ndarray] = []
     actions: list[int] = []
     for rec in iter_records(paths):
+        if rec.get("type") == "meta":
+            continue
         if source is not None and rec.get("src") != source:
             continue
         if require_ball:
