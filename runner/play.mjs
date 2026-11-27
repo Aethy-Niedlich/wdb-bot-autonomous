@@ -237,7 +237,17 @@ async function main() {
 
   /* --- 6. play ------------------------------------------------------- */
   const tracePath = path.join(CONFIG.outDir, 'trace.jsonl');
-  const traceStream = fs.createWriteStream(tracePath, { flags: 'a' });
+  // 'w', not 'a': two sessions in one file would interleave their
+  // timestamps and poison the training set.
+  const traceStream = fs.createWriteStream(tracePath, { flags: 'w' });
+  traceStream.write(JSON.stringify({
+    type: 'meta',
+    tool: 'wdb-bot',
+    startedAt: new Date().toISOString(),
+    room: room.shareLink,
+    map: mapInfo ? mapInfo.name : null,
+    minutes: CONFIG.minutes
+  }) + '\n');
 
   if (fs.existsSync(CONFIG.policyFile)) {
     const doc = JSON.parse(fs.readFileSync(CONFIG.policyFile, 'utf8'));
