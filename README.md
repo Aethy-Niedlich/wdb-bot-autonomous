@@ -84,13 +84,6 @@ committed back to the repository — where the next scheduled run picks it up.
    type the path `.github/workflows/play.yml` and paste the contents of
    `workflows/play.yml` (same for `ci.yml` and `train.yml`).
 
-   **Or use Google Colab, which needs no local git:** open
-   `colab/install_workflows.ipynb` in
-   [Colab](https://colab.research.google.com/) (File → Import notebook →
-   GitHub), add a `GITHUB_TOKEN` secret with the `repo` + `workflow` scopes
-   and run all cells. The notebook copies the three files into place and
-   verifies that GitHub can see them.
-
 4. Open the **Actions** tab and enable the `play` workflow, or just wait for
    the schedule to fire.
 
@@ -196,6 +189,9 @@ resets and the slots are renumbered.
 * **The ball kills.** The expert is deliberately cautious: dying is worse
   than losing the ball. It plays defensively until it has learned a better
   trade-off from data.
+* **The first seconds of a round are a countdown.** The world is frozen and
+  input is ignored until the round starts, so the bot appears to sit still
+  for the first four or five seconds while already holding the right keys.
 * **One opponent.** A room with two bot instances gives a real 1v1; with one
   instance the opponent is a human or nobody.
 * **The learned policy is only as good as the traces.** The first policy is
