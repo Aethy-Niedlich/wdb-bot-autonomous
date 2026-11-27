@@ -84,6 +84,13 @@ committed back to the repository — where the next scheduled run picks it up.
    type the path `.github/workflows/play.yml` and paste the contents of
    `workflows/play.yml` (same for `ci.yml` and `train.yml`).
 
+   **Or use Google Colab, which needs no local git:** open
+   `colab/install_workflows.ipynb` in
+   [Colab](https://colab.research.google.com/) (File → Import notebook →
+   GitHub), add a `GITHUB_TOKEN` secret with the `repo` + `workflow` scopes
+   and run all cells. The notebook copies the three files into place and
+   verifies that GitHub can see them.
+
 4. Open the **Actions** tab and enable the `play` workflow, or just wait for
    the schedule to fire.
 
