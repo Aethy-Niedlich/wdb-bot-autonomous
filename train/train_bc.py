@@ -58,6 +58,21 @@ def forward(layers: list[np.ndarray], x: np.ndarray) -> np.ndarray:
     return vec
 
 
+def class_weights(actions: np.ndarray) -> np.ndarray:
+    """Inverse frequency weights.
+
+    Behaviour cloning data is heavily skewed: the expert spends most of its
+    time walking (left/right) and only rarely grabs the ball. Without
+    weighting, the network learns the majority class and never grapples at
+    all - which looks like a 85% accurate model that does nothing useful.
+    """
+    counts = np.bincount(actions, minlength=len(ACTION_TABLE)).astype(np.float64)
+    weights = np.zeros_like(counts)
+    present = counts > 0
+    weights[present] = counts.sum() / (present.sum() * counts[present])
+    return weights
+
+
 def train(
     features: np.ndarray,
     actions: np.ndarray,
@@ -73,6 +88,8 @@ def train(
     n = len(features)
     history: list[float] = []
     last_loss = 0.0
+    weights = class_weights(actions)
+    sample_weights = weights[actions]
 
     for epoch in range(epochs):
         order = rng.permutation(n)
@@ -100,12 +117,13 @@ def train(
             onehot = np.zeros_like(probs)
             onehot[np.arange(len(y)), y] = 1.0
 
-            loss = -np.log(np.clip(probs[np.arange(len(y)), y], 1e-9, None)).mean()
+            per_sample = -np.log(np.clip(probs[np.arange(len(y)), y], 1e-9, None))
+            loss = float((per_sample * sample_weights[idx]).mean())
             total += float(loss) * len(y)
             seen += len(y)
 
             # backward: grad is dL/d(logits)
-            grad = (probs - onehot) / len(y)
+            grad = (probs - onehot) * (sample_weights[idx] / len(y))[:, None]
             for layer in range(n_layers - 1, -1, -1):
                 w = layers[layer * 2]
                 # the weights are stored as (out, in) to match the JS reader
@@ -187,6 +205,14 @@ def main() -> int:
     preds = forward(layers, features).argmax(axis=1)
     accuracy = float((preds == actions).mean())
     print(f"train accuracy: {accuracy:.3f}  final loss: {loss:.4f}")
+    print("per action (index, mask, used, predicted):")
+    for index in range(len(ACTION_TABLE)):
+        used = int((actions == index).sum())
+        if not used:
+            continue
+        predicted = int((preds == index).sum())
+        hit = int(((preds == index) & (actions == index)).sum())
+        print(f"   {index:2d}  mask {ACTION_TABLE[index]:2d}   used {used:4d}   predicted {predicted:4d}   correct {hit:4d}")
 
     doc = export(layers, features, actions, steps=len(features), hidden=args.hidden)
     doc["finalLoss"] = round(loss, 6)
