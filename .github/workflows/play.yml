@@ -1,0 +1,85 @@
+name: play
+
+# The bot plays on a schedule. GitHub Actions is free for public repositories,
+# so this is the "free website" the bot runs on: no server, no laptop.
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'How long to play (minutes)'
+        required: false
+        default: '10'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wdb-play
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      WDB_MINUTES: ${{ github.event.inputs.minutes || '10' }}
+      WDB_OUT: runs/latest
+      # Optional: a bonk.io account gives the bot a stable identity.
+      BONK_USER: ${{ secrets.BONK_USER }}
+      BONK_PASS: ${{ secrets.BONK_PASS }}
+      BONK_GUEST_NAME: WDB Bot
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Build the bot
+        run: node bot/build.mjs
+
+      - name: Play a match
+        run: node runner/play.mjs --minutes "$WDB_MINUTES" --out "$WDB_OUT"
+
+      - name: Upload the match artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wdb-match-${{ github.run_number }}
+          path: runs/latest
+          retention-days: 7
+
+      - name: Keep the training data in the repository
+        run: |
+          mkdir -p data/traces
+          if [ -s runs/latest/trace.jsonl ]; then
+            # Cap what we commit so the repository stays small.
+            head -c 4000000 runs/latest/trace.jsonl > "data/traces/$(date -u +%Y%m%d-%H%M%S).jsonl"
+          fi
+          if [ -f runs/latest/report.json ]; then
+            mkdir -p data/reports
+            cp runs/latest/report.json "data/reports/$(date -u +%Y%m%d-%H%M%S).json"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: record a WDB training session"
+            git push
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f runs/latest/report.json ]; then cat runs/latest/report.json; fi
