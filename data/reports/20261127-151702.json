@@ -1,0 +1,77 @@
+{
+  "startedAt": "2026-11-27T15:07:00.989Z",
+  "finishedAt": "2026-11-27T15:17:00.989Z",
+  "minutes": 10,
+  "room": "https://bonk.io/725478qntyw",
+  "map": {
+    "name": "WeiRd DeAth BalL",
+    "author": "jin0412",
+    "dbid": 80622
+  },
+  "status": {
+    "installed": true,
+    "enabled": true,
+    "tick": 18478,
+    "physicsTick": 18165,
+    "self": {
+      "id": 0,
+      "x": 22.083520037590514,
+      "y": 38.58407141675764,
+      "vx": 0,
+      "vy": 0.01501278937853956
+    },
+    "ball": {
+      "id": 4,
+      "x": 30.41423256606304,
+      "y": 37.053145903457114,
+      "vx": -0.019860960642224833,
+      "vy": -0.0029473457183986115
+    },
+    "arena": {
+      "minX": -27.916666666666668,
+      "maxX": 88.75,
+      "minY": 0,
+      "maxY": 20.833333333333332,
+      "floorY": 39.58407141675764,
+      "ceilingY": 0,
+      "goalLeft": -27.916666666666668,
+      "goalRight": 88.75,
+      "wallLeft": -15.833333333333334,
+      "wallRight": 76.66666666666667,
+      "midX": 30.416666666666664
+    },
+    "discs": 2,
+    "joints": [
+      {
+        "type": 2,
+        "aId": 6,
+        "bId": -1,
+        "length": 0
+      }
+    ],
+    "source": "policy",
+    "decision": {
+      "keys": [
+        "right",
+        "grapple"
+      ],
+      "why": "policy:20",
+      "source": "policy"
+    },
+    "calibrating": false,
+    "errors": 0,
+    "lastError": null,
+    "recorder": {
+      "enabled": true,
+      "lines": 18016,
+      "maxLines": 200000,
+      "startedAt": 1795792020436
+    },
+    "policy": {
+      "loaded": true,
+      "steps": 266,
+      "error": null
+    },
+    "uptimeMs": 617678
+  }
+}
