@@ -123,9 +123,15 @@ pip install numpy
 python3 train/train_bc.py --data runs/latest/trace.jsonl --out models/policy.json
 ```
 
-The trainer prints the action histogram and the training accuracy; it refuses
-to write a policy from fewer than 200 samples so that a broken run cannot
-overwrite a good model with noise.
+The trainer prints the action histogram, the training accuracy and a
+per-action breakdown; it refuses to write a policy from fewer than 200
+samples so that a broken run cannot overwrite a good model with noise.
+
+It also **weights the classes by inverse frequency**. The expert spends most
+of its time walking and only rarely grapples, so an unweighted model happily
+learns "always walk left" — 85% accurate and completely useless. With the
+weights, the rare but decisive actions (the jump and the grab) survive the
+training.
 
 ---
 
