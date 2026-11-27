@@ -1,0 +1,50 @@
+name: train
+
+# Turns the recorded matches into a policy. The policy is committed back to
+# the repository, and the next scheduled play run loads it automatically.
+on:
+  workflow_run:
+    workflows: ['play']
+    types: [completed]
+  workflow_dispatch:
+  schedule:
+    - cron: '43 4 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install the training dependencies
+        run: pip install --quiet numpy torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Train the policy from the recorded matches
+        run: python3 train/train_bc.py --data data/traces --out models/policy.json
+
+      - name: Commit the policy
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add models/policy.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "feat: retrain the WDB policy from the latest matches"
+            git push
+          fi
+
+      - name: Upload the policy
+        uses: actions/upload-artifact@v4
+        with:
+          name: wdb-policy-${{ github.run_number }}
+          path: models/policy.json
+          retention-days: 30
