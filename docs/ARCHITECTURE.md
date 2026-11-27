@@ -164,6 +164,12 @@ clones the expert's behaviour and exports the weights.
 `train/train_bc.py` refuses to write a model from fewer than 200 samples, so
 a broken run cannot replace a good policy with noise.
 
+The loss is **weighted by inverse class frequency**. Walking dominates the
+data (roughly 80% of all decisions), so an unweighted model converges on
+"always walk left": 85% accurate, and it never grapples the ball at all.
+The weights keep the rare, decisive actions — the hop and the grab — alive
+through training.
+
 ## 7. Free hosting
 
 The bot needs a machine that stays online. The cheapest one that needs no
