@@ -132,6 +132,37 @@ test('the expert grabs the ball when it is close', () => {
   assert.ok(decision.keys.has('grapple'), 'should try to grab the ball');
 });
 
+test('the expert hops at a ball that rests on the floor', () => {
+  // A standing player is ~1.5 m above a ball on the floor while the floor
+  // is only ~1 m away, so the grapple must not be used from the ground:
+  // the bot has to jump first.
+  const state = WDB.perception.buildState(
+    { id: 0, x: 26, y: 38.58, vx: 0, vy: 0, r: 1 },
+    { id: 4, x: 30.4, y: 37.05, vx: 0, vy: 0, r: 1.042 },
+    [{ id: 0, x: 26, y: 38.58, vx: 0, vy: 0, r: 1 }],
+    { minX: -27.92, maxX: 88.75, minY: 4.17, maxY: 39.58, floorY: 39.58 }, []
+  );
+  const decision = WDB.expert.decide(state);
+  assert.match(decision.why, /hop|jump/);
+  assert.ok(decision.keys.has('grapple'), 'a jump starts by grappling the ground');
+  assert.ok(!decision.keys.has('up'), 'a floor level ball needs a plain hop, not a high jump');
+});
+
+test('the expert grabs from the air once the ball is nearer than the floor', () => {
+  // Airborne 3 m above the floor with the ball 2.5 m away: the ball is the
+  // nearest object, so this is the moment to grapple.
+  const state = WDB.perception.buildState(
+    { id: 0, x: 30, y: 36.5, vx: 0, vy: 0, r: 1 },
+    { id: 4, x: 31.5, y: 37.0, vx: 0, vy: 0, r: 1.042 },
+    [{ id: 0, x: 30, y: 36.5, vx: 0, vy: 0, r: 1 }],
+    { minX: -27.92, maxX: 88.75, minY: 4.17, maxY: 39.58, floorY: 39.58 }, []
+  );
+  assert.equal(state.self.onFloor, false);
+  const decision = WDB.expert.decide(state);
+  assert.match(decision.why, /air/);
+  assert.ok(decision.keys.has('grapple'));
+});
+
 test('the expert carries the ball towards the enemy goal', () => {
   const state = WDB.perception.buildState(
     { id: 0, x: 30, y: 38.58, vx: 0, vy: 0, r: 1 },
