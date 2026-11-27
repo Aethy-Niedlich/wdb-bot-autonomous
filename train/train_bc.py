@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""train_bc.py — behaviour cloning: learn the expert's play.
+
+The expert controller in bot/src/30-expert.js plays reasonably but rigidly.
+This script imitates it: the network sees the same 16 mirrored features the
+bot sees and has to predict the control mask the expert used.  Once the
+policy matches the expert, self-play data (produced by the policy itself)
+can be filtered and used for the next round of training, which is how the
+bot keeps improving.
+
+The result is written to models/policy.json, a plain JSON file with base64
+float32 weights — small enough to live in the repository and to be loaded by
+the in-page bot (bot/src/40-policy.js) without any build step.
+
+Usage:
+    python3 train/train_bc.py --data runs/latest/trace.jsonl --out models/policy.json
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dataset import ACTION_TABLE, balance_report, load_dataset  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def build_mlp(in_dim: int, hidden: int, out_dim: int, seed: int = 7) -> list[np.ndarray]:
+    """A small tanh MLP: in -> hidden -> hidden -> out."""
+    rng = np.random.default_rng(seed)
+    layers = []
+    dims = [in_dim, hidden, hidden, out_dim]
+    for i in range(len(dims) - 1):
+        fan_in, fan_out = dims[i], dims[i + 1]
+        scale = math.sqrt(2.0 / fan_in)          # He initialisation for tanh
+        w = rng.normal(0.0, scale, size=(fan_out, fan_in)).astype(np.float32)
+        b = np.zeros(fan_out, dtype=np.float32)
+        layers.append(w)
+        layers.append(b)
+    return layers
+
+
+def forward(layers: list[np.ndarray], x: np.ndarray) -> np.ndarray:
+    """Forward pass; the output layer is linear (logits)."""
+    vec = x
+    for i in range(0, len(layers), 2):
+        w, b = layers[i], layers[i + 1]
+        vec = vec @ w.T + b
+        if i + 2 < len(layers):        # hidden layers are tanh
+            vec = np.tanh(vec)
+    return vec
+
+
+def train(
+    features: np.ndarray,
+    actions: np.ndarray,
+    hidden: int = 64,
+    epochs: int = 60,
+    lr: float = 3e-3,
+    batch: int = 256,
+    seed: int = 7,
+) -> tuple[list[np.ndarray], float, list[float]]:
+    rng = np.random.default_rng(seed)
+    layers = build_mlp(features.shape[1], hidden, len(ACTION_TABLE), seed)
+    n_layers = len(layers) // 2
+    n = len(features)
+    history: list[float] = []
+    last_loss = 0.0
+
+    for epoch in range(epochs):
+        order = rng.permutation(n)
+        total = 0.0
+        seen = 0
+        for start in range(0, n, batch):
+            idx = order[start:start + batch]
+            x = features[idx]
+            y = actions[idx]
+
+            # forward, keeping the activations of every layer
+            activations = [x]
+            vec = x
+            for layer in range(n_layers):
+                w, b = layers[layer * 2], layers[layer * 2 + 1]
+                vec = vec @ w.T + b
+                if layer + 1 < n_layers:
+                    vec = np.tanh(vec)
+                activations.append(vec)
+
+            logits = activations[-1]
+            shifted = logits - logits.max(axis=1, keepdims=True)
+            probs = np.exp(shifted)
+            probs /= probs.sum(axis=1, keepdims=True)
+            onehot = np.zeros_like(probs)
+            onehot[np.arange(len(y)), y] = 1.0
+
+            loss = -np.log(np.clip(probs[np.arange(len(y)), y], 1e-9, None)).mean()
+            total += float(loss) * len(y)
+            seen += len(y)
+
+            # backward: grad is dL/d(logits)
+            grad = (probs - onehot) / len(y)
+            for layer in range(n_layers - 1, -1, -1):
+                w = layers[layer * 2]
+                # the weights are stored as (out, in) to match the JS reader
+                grad_w = grad.T @ activations[layer]
+                grad_b = grad.sum(axis=0)
+                if layer > 0:
+                    # the input of this layer is the tanh output of the previous one
+                    grad = (grad @ w) * (1.0 - activations[layer] ** 2)
+                layers[layer * 2] -= lr * grad_w
+                layers[layer * 2 + 1] -= lr * grad_b
+
+        last_loss = total / max(1, seen)
+        history.append(last_loss)
+        if epoch % 10 == 0 or epoch == epochs - 1:
+            print(f"epoch {epoch:3d}  loss {last_loss:.4f}")
+    return layers, last_loss, history
+
+
+def export(layers: list[np.ndarray], features: np.ndarray, actions: np.ndarray,
+           steps: int, hidden: int) -> dict:
+    dims = [features.shape[1]] + [hidden] * (len(layers) // 2 - 1) + [len(ACTION_TABLE)]
+    out_layers = []
+    for i in range(0, len(layers), 2):
+        w, b = layers[i], layers[i + 1]
+        out_layers.append({
+            "in": dims[i // 2],
+            "out": dims[i // 2 + 1],
+            "w": base64.b64encode(np.ascontiguousarray(w, dtype=np.float32).tobytes()).decode(),
+            "b": base64.b64encode(np.ascontiguousarray(b, dtype=np.float32).tobytes()).decode(),
+        })
+    return {
+        "format": "wdb-policy/1",
+        "obsSize": int(features.shape[1]),
+        "actions": list(ACTION_TABLE),
+        "activation": "tanh",
+        "steps": int(steps),
+        "samples": int(len(features)),
+        "finalLoss": round(float(0.0), 6),
+        "layers": out_layers,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Behaviour cloning for the WDB bot")
+    parser.add_argument("--data", nargs="*", default=None, help="trace files (default: runs/*/trace.jsonl)")
+    parser.add_argument("--out", default=str(REPO_ROOT / "models" / "policy.json"))
+    parser.add_argument("--source", default="expert", choices=["expert", "policy", None])
+    parser.add_argument("--hidden", type=int, default=64)
+    parser.add_argument("--epochs", type=int, default=60)
+    parser.add_argument("--lr", type=float, default=3e-3)
+    parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--min-samples", type=int, default=200)
+    args = parser.parse_args()
+
+    if args.data:
+        files = [Path(p) for p in args.data]
+    else:
+        files = sorted((REPO_ROOT / "runs").rglob("trace.jsonl"))
+    files = [f for f in files if f.exists()]
+    if not files:
+        print("no trace files found — run the bot first: npm run play", file=sys.stderr)
+        return 1
+
+    features, actions = load_dataset(files, source=args.source)
+    print(f"{len(features)} samples from {len(files)} trace file(s), source={args.source}")
+    if len(features) < args.min_samples:
+        print(f"not enough samples ({len(features)} < {args.min_samples}); collect more play time",
+              file=sys.stderr)
+        return 1
+
+    report = balance_report(features, actions)
+    print("action histogram:", report[:8], "..." if len(report) > 8 else "")
+
+    layers, loss, _ = train(
+        features, actions, hidden=args.hidden, epochs=args.epochs, lr=args.lr, seed=args.seed
+    )
+
+    # accuracy on the training set (a sanity check, not a benchmark)
+    preds = forward(layers, features).argmax(axis=1)
+    accuracy = float((preds == actions).mean())
+    print(f"train accuracy: {accuracy:.3f}  final loss: {loss:.4f}")
+
+    doc = export(layers, features, actions, steps=len(features), hidden=args.hidden)
+    doc["finalLoss"] = round(loss, 6)
+    doc["accuracy"] = round(accuracy, 4)
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+    print("wrote", out, f"({out.stat().st_size} bytes)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
