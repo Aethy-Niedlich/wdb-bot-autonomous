@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Syntax check
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build the bot
+        run: node bot/build.mjs
+
+      - name: The bot script must be self contained
+        run: |
+          node -e "
+            const fs = require('fs');
+            const src = fs.readFileSync('bot/dist/wdb-bot.user.js', 'utf8');
+            if (/require\(|import\s|export\s/.test(src)) { console.error('the bundle must not use modules'); process.exit(1); }
+            if (!/window\.WDB/.test(src)) { console.error('the bundle must expose window.WDB'); process.exit(1); }
+            console.log('bundle ok:', src.length, 'bytes');
+          "
+
+      - name: Training pipeline smoke test
+        run: |
+          pip install --quiet numpy
+          python3 - <<'PY'
+          import json, tempfile, pathlib, sys
+          sys.path.insert(0, 'train')
+          from dataset import load_dataset, ACTION_TABLE, normalise_mask
+          with tempfile.NamedTemporaryFile('w', suffix='.jsonl', delete=False) as fh:
+              for i in range(50):
+                  fh.write(json.dumps({"n": i, "f": [0.0]*16, "a": 0, "src": "expert"}) + "\n")
+              name = fh.name
+          features, actions = load_dataset([pathlib.Path(name)], source='expert')
+          assert features.shape == (50, 16), features.shape
+          assert actions.shape == (50,), actions.shape
+          assert normalise_mask(3) == 0  # left+right collapses to "nothing"
+          print('dataset ok:', features.shape, actions.shape, 'actions:', len(ACTION_TABLE))
+          PY
