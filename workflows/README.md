@@ -13,6 +13,13 @@ GITHUB_TOKEN=ghp_... GITHUB_REPOSITORY=owner/repo node scripts/install-workflows
 or by hand on github.com: **Add file -> Create new file**, type the path
 `.github/workflows/play.yml` and paste the contents of `workflows/play.yml`.
 
+**Easiest option: Google Colab.** Open
+`colab/install_workflows.ipynb` in
+[Colab](https://colab.research.google.com/) (File -> Import notebook ->
+GitHub, `Aethy-Niedlich/wdb-bot-autonomous/colab/install_workflows.ipynb`),
+add a `GITHUB_TOKEN` secret with the `repo` and `workflow` scopes, and run
+all cells. The notebook does the copy for you and verifies the result.
+
 | file | what it does |
 |---|---|
 | `ci.yml` | unit tests on every push |
