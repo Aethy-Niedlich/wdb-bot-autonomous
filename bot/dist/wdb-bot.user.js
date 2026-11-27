@@ -101,7 +101,7 @@
     /* safety */
     killMargin: 0.9,        // metres of clearance we keep from the ball
     safetyHorizon: 0.8,     // seconds of the future we check for danger
-    grabRange: 9.0,         // metres: the grapple reaches roughly this far
+    grabRange: 8.0,         // metres: the grapple reaches roughly this far
 
     /* controller */
     maxSpeed: 9.0,          // m/s we try not to exceed horizontally
@@ -848,23 +848,36 @@
     var target = predictBall(state, 0.35);
     if (!target) target = ball;
 
-    var reachable = (target.y > state.floorY - 6) || (state.floorY - me.y) < 3.0;
+    var dBall = util.hyp(ball.x - me.x, ball.y - me.y);
+    var dFloor = state.floorY - me.y;          // ~1.0 m standing, more in the air
 
-    if (toMe < 4.5 && reachable) {
-      // Close enough to try a grab: grapple and make sure the ball is nearer
-      // than the floor by being underneath / beside it.
-      why = 'grab the ball';
+    /* 3a. Airborne next to the ball: grab it.
+     *
+     * The grapple latches onto the *nearest* object. A standing player is
+     * about 1.5 m above a ball that rests on the floor while the floor is
+     * only 1 m away, so the grapple would always take the ground. Catching
+     * the ball therefore means jumping to its height first and grappling
+     * again in mid air — but only once the ball is nearer than the ground
+     * is, which is what actually decides the grapple target. */
+    if (!me.onFloor && dBall < WDB.CFG.grabRange && dBall < dFloor + 0.3) {
+      why = 'grab the ball from the air';
       add(keys, 'grapple');
-      if (target.y < me.y - 1.5) {
-        // The ball is above us: get under it first.
-        approach(keys, state, target.x, state.floorY - 0.8);
-      } else {
-        approach(keys, state, target.x, target.y);
-      }
       return { keys: keys, why: why };
     }
 
-    /* 4. Not close yet: line up under the predicted landing spot. */
+    /* 3b. On the ground: jump at the ball to reach its height.
+     *
+     * A ball resting on the floor sits *below* a standing player, so it
+     * needs a plain hop; a ball that is flying needs the high jump. */
+    if (me.onFloor && dBall < 8.0 && dFloor < dBall) {
+      var ballAbove = (ball.y - me.y) > 0.6;
+      why = ballAbove ? 'jump at the ball' : 'hop at the ball';
+      jump(keys, ballAbove ? 'high' : 'regular');
+      approach(keys, state, ball.x, me.y);
+      return { keys: keys, why: why };
+    }
+
+    /* 3c. Too far away: walk to the predicted landing spot. */
     why = 'chase the ball';
     approach(keys, state, target.x, state.floorY - 0.8);
 
