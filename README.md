@@ -72,7 +72,19 @@ committed back to the repository — where the next scheduled run picks it up.
 
 1. Create a repository from this one (or push it to your own account).
 2. Make it **public** if you want the unlimited free Actions minutes.
-3. Open the **Actions** tab and enable the `play` workflow, or just wait for
+3. **Install the workflows.** Automated accounts are not allowed to write
+   into `.github/workflows/`, so the three workflow files are staged in
+   `workflows/`. Copy them into place once:
+
+   ```bash
+   GITHUB_TOKEN=ghp_... GITHUB_REPOSITORY=owner/repo node scripts/install-workflows.mjs
+   ```
+
+   or, without a token: on github.com choose **Add file → Create new file**,
+   type the path `.github/workflows/play.yml` and paste the contents of
+   `workflows/play.yml` (same for `ci.yml` and `train.yml`).
+
+4. Open the **Actions** tab and enable the `play` workflow, or just wait for
    the schedule to fire.
 
 `play.yml` creates a room, plays for ten minutes, uploads the trace and the
