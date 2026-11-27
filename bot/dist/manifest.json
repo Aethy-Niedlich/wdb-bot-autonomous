@@ -1,0 +1,15 @@
+{
+  "file": "bot/dist/wdb-bot.user.js",
+  "bytes": 47706,
+  "parts": [
+    "00-config.js",
+    "10-physics.js",
+    "20-perception.js",
+    "30-expert.js",
+    "40-policy.js",
+    "50-input.js",
+    "60-recorder.js",
+    "70-main.js"
+  ],
+  "builtAt": "2026-11-27T09:28:36.313Z"
+}
