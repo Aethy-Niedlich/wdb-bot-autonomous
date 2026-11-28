@@ -49,6 +49,14 @@
     if (!WDB.phys.install()) return;           // the game has not loaded yet
 
     var phys = WDB.phys.state;
+
+    // A round that just finished: tell the recorder how it went so the
+    // training data can be filtered by outcome.
+    var finished = WDB.phys.consumeRound();
+    if (finished) {
+      WDB.recorder.endRound(finished.id, finished.result, finished.reason);
+      state.lastRound = finished;
+    }
     if (!phys.discs.length) return;            // no world yet
 
     var self = phys.self;
@@ -94,8 +102,8 @@
     WDB.input.apply(keys);
     WDB.input.refresh(now());
 
+    WDB.recorder.round = WDB.phys.round().id;
     if (CFG.logTrace) WDB.recorder.record(stateObj, WDB.util.namesToMask(Array.from(keys)), source, why);
-
     state.lastDecision = { keys: Array.from(keys), why: why, source: source };
     state.source = source;
     state.tick++;
@@ -128,6 +136,8 @@
       joints: phys.joints,
       source: state.source,
       decision: state.lastDecision,
+      lastRound: state.lastRound,
+      round: WDB.phys.round().id,
       calibrating: state.calibrating,
       errors: state.errors,
       lastError: state.lastError,
