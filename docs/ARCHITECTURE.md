@@ -96,8 +96,41 @@ stepped it:
 | grapple | a joint whose two bodies are our disc and the ball |
 
 The arena is reconstructed from the anchor bodies: the outermost static bodies
-are the goal zones, the next ones inwards are the side walls, and the floor is
-where the players stand.
+are the goal zones and the floor is where the players stand. The **walls**,
+however, cannot be read that way — the anchor on each side sits in the middle
+of the goal pocket, about 15 m outside the wall itself. The runner therefore
+passes the map's geometry to the bot (`runner/map.mjs` derives the walls, the
+goal areas and the floor from the map's shapes), and the bot recovers the live
+offset from the ball waiting at the kickoff spot:
+
+```
+map metres  ──▶  live metres = map metres + (ball at rest − ball spawn)
+walls        ±30.42   →  live  0.00 and 60.83
+goal areas   ±58.33   →  live -27.92 and 88.75   (matches the live anchors)
+floor        -20.42   →  live 39.55
+```
+
+### Which goal to attack
+
+The map's goal areas are named after the team that *wins* when the ball gets
+there, and they sit at the **opponent's** end: `"red win"` is at blue's end
+and `"blue win"` at red's end. So the bot always attacks the extreme on the
+far side of the barrier from itself.
+
+### Rounds and outcomes
+
+The bot tracks what happens in a round so that the training data can be
+filtered by how it ended:
+
+| event | how it is seen |
+|---|---|
+| goal | the ball crosses the wall we are attacking |
+| conceded | the ball crosses the wall behind us |
+| death | our disc disappears (the ball got us) |
+| round over | the ball is back at the kickoff spot after having moved |
+
+Each finished round is written to the trace as its own record, so the
+trainer can keep only the rounds that were won (`--result win`).
 
 ### Identifying our own disc
 
