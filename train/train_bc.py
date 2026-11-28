@@ -27,7 +27,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dataset import ACTION_TABLE, balance_report, iter_records, load_dataset  # noqa: E402
+from dataset import (ACTION_TABLE, balance_report, iter_records, load_dataset,  # noqa: E402
+                     round_outcomes)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -189,6 +190,9 @@ def main() -> int:
     parser.add_argument("--source", default="expert,policy",
                         help="comma separated behaviour sources to train on "
                              "(expert, policy, any)")
+    parser.add_argument("--result", default="any",
+                        help="comma separated round outcomes to train on "
+                             "(win, loss, unknown, any)")
     parser.add_argument("--hidden", type=int, default=64)
     parser.add_argument("--epochs", type=int, default=120)
     parser.add_argument("--lr", type=float, default=3e-3)
@@ -208,8 +212,14 @@ def main() -> int:
     print(f"using {len(files)} trace file(s)")
 
     sources = None if args.source == "any" else [s.strip() for s in args.source.split(",") if s.strip()]
-    features, actions = load_dataset(files, source=sources)
-    print(f"{len(features)} samples from {len(files)} trace file(s), source={args.source}")
+    results = None if args.result == "any" else [r.strip() for r in args.result.split(",") if r.strip()]
+    features, actions = load_dataset(files, source=sources, result=results)
+    print(f"{len(features)} samples from {len(files)} trace file(s), source={args.source}, "
+          f"result={args.result}")
+
+    outcomes = round_outcomes(files)
+    if outcomes:
+        print("  round outcomes:", outcomes)
 
     # show how much of the data came from each behaviour
     mix: dict[str, int] = {}
