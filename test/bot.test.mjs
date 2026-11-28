@@ -22,7 +22,7 @@ function load(modules) {
   return globalThis.WDB;
 }
 
-const WDB = load(['00-config.js', '20-perception.js', '30-expert.js', '40-policy.js']);
+const WDB = load(['00-config.js', '10-physics.js', '20-perception.js', '30-expert.js', '40-policy.js']);
 
 /* ------------------------------------------------------------------ control */
 
@@ -163,6 +163,73 @@ test('the expert grabs from the air once the ball is nearer than the floor', () 
   assert.ok(decision.keys.has('grapple'));
 });
 
+/* ------------------------------------------------------------------- goals */
+
+const WDB_ARENA = {
+  // live metres: goal areas at the extremes, side walls just inside them
+  minX: -27.92, maxX: 88.75,
+  wallLeft: -15.83, wallRight: 76.67,
+  minY: 4.17, maxY: 39.58, floorY: 39.58
+};
+
+test('the goal is the end the other team defends', () => {
+  // We are on the left (blue): our goal area is the right hand one, because
+  // "blue win" sits at the far end of the map.
+  const left = WDB.perception.buildState(
+    { id: 0, x: 22, y: 38.58, vx: 0, vy: 0, r: 1 },
+    { id: 4, x: 30.4, y: 37.05, vx: 0, vy: 0, r: 1.042 },
+    [{ id: 0, x: 22, y: 38.58, vx: 0, vy: 0, r: 1 }],
+    WDB_ARENA, []
+  );
+  assert.equal(left.side, 'left');
+  assert.equal(left.goal.x, WDB_ARENA.maxX, 'a left side player attacks the right hand goal');
+  assert.equal(left.goal.lineX, WDB_ARENA.wallRight);
+  assert.equal(left.theirGoalX, WDB_ARENA.minX);
+
+  // And the other way round.
+  const right = WDB.perception.buildState(
+    { id: 0, x: 39, y: 38.58, vx: 0, vy: 0, r: 1 },
+    { id: 4, x: 30.4, y: 37.05, vx: 0, vy: 0, r: 1.042 },
+    [{ id: 0, x: 39, y: 38.58, vx: 0, vy: 0, r: 1 }],
+    WDB_ARENA, []
+  );
+  assert.equal(right.side, 'right');
+  assert.equal(right.goal.x, WDB_ARENA.minX, 'a right side player attacks the left hand goal');
+  assert.equal(right.goal.lineX, WDB_ARENA.wallLeft);
+});
+
+test('the expert walks towards the enemy goal while carrying the ball', () => {
+  const me = { id: 0, x: 30, y: 38.58, vx: 0, vy: 0, r: 1 };
+  const state = WDB.perception.buildState(
+    me,
+    { id: 4, x: 30.5, y: 37.5, vx: 0, vy: 0, r: 1.042 },
+    [me],
+    WDB_ARENA,
+    [{ type: 3, aId: 0, bId: 4, length: 1 }]
+  );
+  state.holdingBall = true;
+  const decision = WDB.expert.decide(state);
+  assert.match(decision.why, /carry|swing/);
+  // We are on the left, so the ball has to go to the right.
+  assert.ok(decision.keys.has('right'), 'should move towards the enemy goal');
+  assert.ok(!decision.keys.has('left'), 'must not carry the ball towards our own net');
+});
+
+test('the expert carries the ball the other way when we are on the right', () => {
+  const me = { id: 0, x: 40, y: 38.58, vx: 0, vy: 0, r: 1 };
+  const state = WDB.perception.buildState(
+    me,
+    { id: 4, x: 40.5, y: 37.5, vx: 0, vy: 0, r: 1.042 },
+    [me],
+    WDB_ARENA,
+    [{ type: 3, aId: 0, bId: 4, length: 1 }]
+  );
+  state.holdingBall = true;
+  const decision = WDB.expert.decide(state);
+  assert.ok(decision.keys.has('left'), 'should move towards the enemy goal on the left');
+  assert.ok(!decision.keys.has('right'));
+});
+
 test('the expert carries the ball towards the enemy goal', () => {
   const state = WDB.perception.buildState(
     { id: 0, x: 30, y: 38.58, vx: 0, vy: 0, r: 1 },
@@ -223,4 +290,65 @@ test('a policy with the wrong weight size is rejected', () => {
   };
   assert.equal(WDB.policy.load(bad), false);
   assert.match(WDB.policy.state.error, /weight size/);
+});
+
+/* ------------------------------------------------------------------ rounds */
+
+test('the round tracker closes a round and reports the outcome', () => {
+  // Drive the tracker directly: it only needs the ball and the arena.
+  const arena = {
+    minX: -27.92, maxX: 88.75, wallLeft: -15.83, wallRight: 76.67,
+    minY: 4.17, maxY: 39.58, floorY: 39.58
+  };
+  const mid = (arena.minX + arena.maxX) / 2;
+  const self = { id: 0, x: 22, y: 38.58, vx: 0, vy: 0, r: 1 };   // left side
+  const at = (x, vx = 0) => ({ id: 4, x, y: 37.05, vx, vy: 0, r: 1.042 });
+
+  // A fresh round: the ball leaves the kickoff spot.
+  WDB.phys.observe(self, at(mid - 20, 5), arena);
+
+  // The ball is pushed past the wall we are attacking -> we score.
+  WDB.phys.observe(self, at(arena.wallRight + 1), arena);
+  WDB.phys.observe(self, at(arena.wallRight + 2), arena);
+
+  // The ball goes back to the middle: the round ends.
+  let finished = null;
+  for (let i = 0; i < 8 && !finished; i++) {
+    WDB.phys.observe(self, at(mid), arena);
+    finished = WDB.phys.consumeRound();
+  }
+  assert.ok(finished, 'the round should have been closed');
+  assert.equal(finished.result, 'win');
+  assert.equal(finished.reason, 'goal');
+
+  // A round where the ball goes past our own wall is a loss.
+  WDB.phys.observe(self, at(mid - 20, -5), arena);
+  WDB.phys.observe(self, at(arena.wallLeft - 1), arena);
+  finished = null;
+  for (let i = 0; i < 8 && !finished; i++) {
+    WDB.phys.observe(self, at(mid), arena);
+    finished = WDB.phys.consumeRound();
+  }
+  assert.ok(finished);
+  assert.equal(finished.result, 'loss');
+  assert.equal(finished.reason, 'conceded');
+});
+
+test('a round that ends without a goal is unknown', () => {
+  const arena = {
+    minX: -27.92, maxX: 88.75, wallLeft: -15.83, wallRight: 76.67,
+    minY: 4.17, maxY: 39.58, floorY: 39.58
+  };
+  const mid = (arena.minX + arena.maxX) / 2;
+  const self = { id: 0, x: 22, y: 38.58, vx: 0, vy: 0, r: 1 };
+  const at = (x, vx = 0) => ({ id: 4, x, y: 37.05, vx, vy: 0, r: 1.042 });
+
+  WDB.phys.observe(self, at(mid - 20, 5), arena);
+  let finished = null;
+  for (let i = 0; i < 8 && !finished; i++) {
+    WDB.phys.observe(self, at(mid), arena);
+    finished = WDB.phys.consumeRound();
+  }
+  assert.ok(finished);
+  assert.equal(finished.result, 'unknown');
 });
