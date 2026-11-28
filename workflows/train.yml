@@ -21,6 +21,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # The play workflow commits its traces to main after the match, so
+          # always train against the newest main, not the commit that
+          # triggered the previous run.
+          ref: main
 
       - uses: actions/setup-python@v5
         with:
@@ -30,7 +34,12 @@ jobs:
         run: pip install --quiet numpy torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Train the policy from the recorded matches
-        run: python3 train/train_bc.py --data data/traces --out models/policy.json
+        run: |
+          python3 train/train_bc.py \
+            --data data/traces \
+            --out models/policy.json \
+            --epochs 120 \
+            --allow-small
 
       - name: Commit the policy
         run: |
