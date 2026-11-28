@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dataset import ACTION_TABLE, balance_report, load_dataset  # noqa: E402
+from dataset import ACTION_TABLE, balance_report, iter_records, load_dataset  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -166,32 +166,66 @@ def export(layers: list[np.ndarray], features: np.ndarray, actions: np.ndarray,
     }
 
 
+def resolve_trace_files(paths: list[str]) -> list[Path]:
+    """Turn the --data arguments into a list of trace files.
+
+    An argument may be a directory (the usual case: `data/traces`) or a
+    single file. Directories are searched for *.jsonl.
+    """
+    files: list[Path] = []
+    for raw in paths:
+        path = Path(raw)
+        if path.is_dir():
+            files.extend(sorted(path.rglob("*.jsonl")))
+        elif path.is_file():
+            files.append(path)
+    return files
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Behaviour cloning for the WDB bot")
     parser.add_argument("--data", nargs="*", default=None, help="trace files (default: runs/*/trace.jsonl)")
     parser.add_argument("--out", default=str(REPO_ROOT / "models" / "policy.json"))
-    parser.add_argument("--source", default="expert", choices=["expert", "policy", None])
+    parser.add_argument("--source", default="expert,policy",
+                        help="comma separated behaviour sources to train on "
+                             "(expert, policy, any)")
     parser.add_argument("--hidden", type=int, default=64)
-    parser.add_argument("--epochs", type=int, default=60)
+    parser.add_argument("--epochs", type=int, default=120)
     parser.add_argument("--lr", type=float, default=3e-3)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--min-samples", type=int, default=200)
+    parser.add_argument("--allow-small", action="store_true",
+                        help="warn instead of failing when there is too little data")
     args = parser.parse_args()
 
-    if args.data:
-        files = [Path(p) for p in args.data]
-    else:
-        files = sorted((REPO_ROOT / "runs").rglob("trace.jsonl"))
-    files = [f for f in files if f.exists()]
+    raw_paths = args.data if args.data else [str(REPO_ROOT / "runs")]
+    files = resolve_trace_files(raw_paths)
     if not files:
-        print("no trace files found — run the bot first: npm run play", file=sys.stderr)
-        return 1
+        # Nothing collected yet is a normal state for a fresh repository, not
+        # an error: the play workflow fills data/traces/ over time.
+        print(f"no trace files under {', '.join(raw_paths)} yet — nothing to train on")
+        return 0
+    print(f"using {len(files)} trace file(s)")
 
-    features, actions = load_dataset(files, source=args.source)
+    sources = None if args.source == "any" else [s.strip() for s in args.source.split(",") if s.strip()]
+    features, actions = load_dataset(files, source=sources)
     print(f"{len(features)} samples from {len(files)} trace file(s), source={args.source}")
+
+    # show how much of the data came from each behaviour
+    mix: dict[str, int] = {}
+    for path in files:
+        for rec in iter_records([path]):
+            if rec.get("type") == "meta":
+                continue
+            mix[rec.get("src", "?")] = mix.get(rec.get("src", "?"), 0) + 1
+    print("  behaviour mix:", mix)
     if len(features) < args.min_samples:
-        print(f"not enough samples ({len(features)} < {args.min_samples}); collect more play time",
-              file=sys.stderr)
+        message = (f"not enough samples ({len(features)} < {args.min_samples}); "
+                   f"collect more play time")
+        if args.allow_small:
+            print(f"warning: {message} — keeping the existing policy")
+            return 0
+        print(message, file=sys.stderr)
         return 1
 
     report = balance_report(features, actions)
