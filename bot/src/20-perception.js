@@ -56,15 +56,31 @@
     var side = self.x < midX ? 'left' : 'right';
     var sign = mirrorSign(side);
 
+    /* The goal we attack.
+     *
+     * The map has one goal area per team, at the *far* end from that team's
+     * spawn: "red win" sits at blue's end and "blue win" at red's end. A
+     * team scores by pushing the ball into the area named after itself,
+     * which always means the end the other team defends. In other words the
+     * goal is the extreme on the opposite side of the barrier from us.
+     *
+     * The wall anchors (the side walls) sit between the play area and the
+     * goal area, so the ball counts as scored once it is *past* the wall. */
+    var ourGoalX = side === 'left' ? arena.maxX : arena.minX;
+    var theirGoalX = side === 'left' ? arena.minX : arena.maxX;
     var goal = {
-      x: side === 'left' ? arena.minX : arena.maxX,
-      y: floorY
+      x: ourGoalX,
+      y: floorY,
+      // where the ball has to get to: just behind the wall we are attacking
+      lineX: side === 'left' ? arena.wallRight : arena.wallLeft
     };
 
     var opponents = [];
     for (var i = 0; i < discs.length; i++) {
       var d = discs[i];
-      if (d === self) continue;
+      // Compare by id, not by object identity: the caller may hand us a
+      // different object for the same disc.
+      if (d === self || (self.id !== null && d.id === self.id)) continue;
       opponents.push({
         x: d.x, y: d.y, vx: d.vx, vy: d.vy,
         distance: util.hyp(d.x - self.x, d.y - self.y),
@@ -106,6 +122,7 @@
       midX: midX,
       floorY: floorY,
       goal: goal,
+      theirGoalX: theirGoalX,
       side: side,
       sign: sign,
       holdingBall: holding,
