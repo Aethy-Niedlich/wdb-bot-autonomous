@@ -1,0 +1,81 @@
+{
+  "startedAt": "2026-11-28T10:58:54.067Z",
+  "finishedAt": "2026-11-28T11:08:54.067Z",
+  "minutes": 10,
+  "room": "https://bonk.io/776190olreb",
+  "map": {
+    "name": "WeiRd DeAth BalL",
+    "author": "jin0412",
+    "dbid": 80622
+  },
+  "status": {
+    "installed": true,
+    "enabled": true,
+    "tick": 797,
+    "physicsTick": 680,
+    "self": null,
+    "ball": {
+      "id": 4,
+      "x": 43.87029340198865,
+      "y": 38.54175322405363,
+      "vx": 2.8960915183025437,
+      "vy": 0.00023561750613596
+    },
+    "arena": {
+      "minX": -27.916666666666668,
+      "maxX": 88.75,
+      "minY": 0,
+      "maxY": 20.833333333333332,
+      "floorY": 20.833333333333332,
+      "ceilingY": 0,
+      "goalLeft": -27.916666666666668,
+      "goalRight": 88.75,
+      "wallLeft": -15.833333333333334,
+      "wallRight": 76.66666666666667,
+      "midX": 30.416666666666664
+    },
+    "discs": 0,
+    "joints": [
+      {
+        "type": 2,
+        "aId": 6,
+        "bId": -1,
+        "length": 0
+      }
+    ],
+    "source": "policy",
+    "decision": {
+      "keys": [
+        "grapple"
+      ],
+      "why": "policy:2",
+      "source": "policy"
+    },
+    "lastRound": {
+      "id": 2,
+      "result": "loss",
+      "reason": "death"
+    },
+    "round": 3,
+    "calibrating": true,
+    "errors": 0,
+    "lastError": null,
+    "recorder": {
+      "enabled": true,
+      "lines": 215,
+      "maxLines": 200000,
+      "startedAt": 1795863533463,
+      "round": 0,
+      "rounds": 2,
+      "wins": 0,
+      "losses": 2,
+      "unknown": 0
+    },
+    "policy": {
+      "loaded": true,
+      "steps": 47166,
+      "error": null
+    },
+    "uptimeMs": 617584
+  }
+}
