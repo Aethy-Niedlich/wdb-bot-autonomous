@@ -191,6 +191,9 @@
     ball: null,             // the ball in the last frame
     arena: null,            // {minX,maxX,minY,maxY,floorY}
     joints: [],             // every joint in the world (grapples included)
+    mapGeometry: null,      // the map's geometry, in map metres
+    liveOrigin: null,       // where the map origin ended up in the live world
+    round: round,           // the round we are in and how it went
     selfId: null,           // arrayID of our own disc (null = not identified yet)
     self: null,             // convenience pointer to our disc
     gravity: 9.8            // m/s^2, refined from observed free fall
@@ -279,6 +282,48 @@
     if (/death\s*ball|ball/i.test(b.name)) return true;
     if (b.r === null) return false;
     return b.r > 0.9 && b.r < 1.2 && b.mass > 0 && b.mass < 0.5;
+  }
+
+  /* ------------------------------------------------------- map based geometry */
+
+  /**
+   * The map's geometry (walls, goal areas, floor) in *map metres*, handed over
+   * by the runner. The live world is the map shifted by the position of the
+   * map origin, which we recover from the ball: it waits for the kickoff at a
+   * known spot in the map.
+   *
+   * The live bodies are only anchors - the body on each side sits in the
+   * middle of the goal pocket, not on the wall - so the anchors alone put
+   * the walls 15 m off. The map tells us the truth.
+   */
+  var mapGeometry = null;
+  var liveOrigin = null;
+
+  function setMapGeometry(geometry) {
+    mapGeometry = geometry || null;
+    liveOrigin = null;          // recompute with the new geometry
+  }
+
+  function updateOrigin(ball, arena) {
+    if (!mapGeometry || liveOrigin || !ball || !arena) return;
+    var speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+    if (speed > 0.5) return;                       // the ball is moving
+    var mid = (arena.minX + arena.maxX) / 2;
+    if (Math.abs(ball.x - mid) > 5) return;         // not the kickoff spot
+    liveOrigin = {
+      x: ball.x - mapGeometry.ballSpawn.x,
+      y: ball.y - mapGeometry.ballSpawn.y
+    };
+  }
+
+  /** Replace the anchor based walls with the real ones from the map. */
+  function applyMapGeometry(arena) {
+    if (!arena || !mapGeometry || !liveOrigin) return arena;
+    if (mapGeometry.wallLeft === null || mapGeometry.wallRight === null) return arena;
+    arena.wallLeft = liveOrigin.x + mapGeometry.wallLeft;
+    arena.wallRight = liveOrigin.x + mapGeometry.wallRight;
+    arena.mapOrigin = liveOrigin;
+    return arena;
   }
 
   /* ----------------------------------------------------------- arena bounds */
@@ -405,13 +450,24 @@
       else if (!ball && isBall(bodies[i])) ball = bodies[i];
     }
 
+    var hadSelf = phys.self !== null;
     phys.tick++;
     phys.lastStepAt = now();
     phys.discs = discs;
     phys.ball = ball;
-    phys.arena = computeArena(bodies, discs) || phys.arena;
+    var arena = computeArena(bodies, discs);
+    if (arena) {
+      updateOrigin(phys.ball, arena);
+      phys.arena = applyMapGeometry(arena);
+    }
     phys.joints = readJoints(world);
     phys.self = findSelf(discs);
+
+    // Our disc vanished: the ball got us.
+    if (hadSelf && !phys.self) round.died = true;
+
+    // The arena is only reliable once the geometry has been seen.
+    if (phys.arena) observeRound(phys.self, phys.ball, phys.arena);
   }
 
   /* -------------------------------------------------- who are we? (calibrate) */
@@ -482,7 +538,122 @@
     phys.selfId = null;
   }
 
-  /* ------------------------------------------------------------ public API */
+  /* --------------------------------------------------------- round outcomes */
+
+  /**
+   * Tracking of what happens during a round, so that the training data can be
+   * filtered by outcome ("only learn from the rounds we won").
+   *
+   * A round ends when the ball is back at the kickoff spot and standing
+   * still. During a round we watch for:
+   *
+   *   goalForUs    the ball got past the wall we are attacking
+   *   goalAgainst  the ball got past the wall behind us
+   *   died         our disc disappeared (the ball killed us)
+   */
+  var round = {
+    id: 0,
+    phase: 'idle',       // 'idle' | 'playing' | 'finished'
+    centerTicks: 0,
+    side: null,          // 'left' or 'right', remembered across rounds
+    goalForUs: false,
+    goalAgainst: false,
+    died: false,
+    minBallX: Infinity,  // how far the ball travelled this round
+    maxBallX: -Infinity,
+    result: null,
+    reason: '',
+    pending: null        // the finished round, waiting to be picked up
+  };
+
+  var CENTER_TICKS_TO_END = 5;   // ~150 ms at 30 Hz
+  var GOAL_TOLERANCE = 0.3;      // metres past the wall that counts
+
+  function observeRound(self, ball, arena) {
+    if (!arena || !ball) return;
+
+    // Remember which side we are on; the geometry does not change between
+    // rounds, so one lookup is enough.
+    if (self) {
+      var midX = (arena.minX + arena.maxX) / 2;
+      round.side = self.x < midX ? 'left' : 'right';
+    }
+    var onLeft = round.side !== 'right';
+    var ourWall = onLeft ? arena.wallRight : arena.wallLeft;
+    var theirWall = onLeft ? arena.wallLeft : arena.wallRight;
+
+    // The ball sitting at the kickoff spot again means the round is over.
+    var mid = (arena.minX + arena.maxX) / 2;
+    var atCenter = Math.abs(ball.x - mid) < 3 && Math.abs(ball.vx) < 1;
+    round.centerTicks = atCenter ? round.centerTicks + 1 : 0;
+
+    if (round.phase === 'playing') {
+      if (ball.x > ourWall + GOAL_TOLERANCE) round.goalForUs = true;
+      if (ball.x < theirWall - GOAL_TOLERANCE) round.goalAgainst = true;
+      if (ball.x < round.minBallX) round.minBallX = ball.x;
+      if (ball.x > round.maxBallX) round.maxBallX = ball.x;
+
+      // A round is only over once the ball has actually been played: during
+      // the countdown it just sits at the kickoff spot.
+      if (round.centerTicks >= CENTER_TICKS_TO_END &&
+          round.maxBallX - round.minBallX > 2) {
+        closeRound();
+      }
+      return;
+    }
+
+    if (round.phase === 'finished') {
+      // The result has been picked up and the ball is moving again: the next
+      // round has begun.
+      if (!round.pending && !atCenter) resetRound(ball);
+      return;
+    }
+
+    // idle: the first kickoff of the match.
+    if (!atCenter) resetRound(ball);
+  }
+
+  function closeRound() {
+    if (round.goalForUs) {
+      round.result = 'win';
+      round.reason = 'goal';
+    } else if (round.goalAgainst) {
+      round.result = 'loss';
+      round.reason = 'conceded';
+    } else if (round.died) {
+      round.result = 'loss';
+      round.reason = 'death';
+    } else {
+      round.result = 'unknown';
+      round.reason = 'timeout';
+    }
+    round.phase = 'finished';
+    round.pending = { id: round.id, result: round.result, reason: round.reason };
+  }
+
+  /** Start a fresh round, clearing the outcome flags. */
+  function resetRound(ball) {
+    round.id++;
+    round.phase = 'playing';
+    round.centerTicks = 0;
+    round.goalForUs = false;
+    round.goalAgainst = false;
+    round.died = false;
+    round.minBallX = ball ? ball.x : Infinity;
+    round.maxBallX = ball ? ball.x : -Infinity;
+    round.result = null;
+    round.reason = '';
+  }
+
+  /** Hand the finished round to the caller (the recorder) exactly once. */
+  function consumeRound() {
+    if (!round.pending) return null;
+    var finished = round.pending;
+    round.pending = null;
+    return finished;
+  }
+
+
 
   WDB.phys = {
     state: phys,
@@ -501,6 +672,11 @@
     ball: function () { return phys.ball; },
     arena: function () { return phys.arena; },
     joints: function () { return phys.joints; },
+    round: function () { return round; },
+    consumeRound: consumeRound,
+    /** Feed one observation into the round tracker (also used by the tests). */
+    observe: observeRound,
+    setMapGeometry: setMapGeometry,
     tick: function () { return phys.tick; }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -565,15 +741,31 @@
     var side = self.x < midX ? 'left' : 'right';
     var sign = mirrorSign(side);
 
+    /* The goal we attack.
+     *
+     * The map has one goal area per team, at the *far* end from that team's
+     * spawn: "red win" sits at blue's end and "blue win" at red's end. A
+     * team scores by pushing the ball into the area named after itself,
+     * which always means the end the other team defends. In other words the
+     * goal is the extreme on the opposite side of the barrier from us.
+     *
+     * The wall anchors (the side walls) sit between the play area and the
+     * goal area, so the ball counts as scored once it is *past* the wall. */
+    var ourGoalX = side === 'left' ? arena.maxX : arena.minX;
+    var theirGoalX = side === 'left' ? arena.minX : arena.maxX;
     var goal = {
-      x: side === 'left' ? arena.minX : arena.maxX,
-      y: floorY
+      x: ourGoalX,
+      y: floorY,
+      // where the ball has to get to: just behind the wall we are attacking
+      lineX: side === 'left' ? arena.wallRight : arena.wallLeft
     };
 
     var opponents = [];
     for (var i = 0; i < discs.length; i++) {
       var d = discs[i];
-      if (d === self) continue;
+      // Compare by id, not by object identity: the caller may hand us a
+      // different object for the same disc.
+      if (d === self || (self.id !== null && d.id === self.id)) continue;
       opponents.push({
         x: d.x, y: d.y, vx: d.vx, vy: d.vy,
         distance: util.hyp(d.x - self.x, d.y - self.y),
@@ -615,6 +807,7 @@
       midX: midX,
       floorY: floorY,
       goal: goal,
+      theirGoalX: theirGoalX,
       side: side,
       sign: sign,
       holdingBall: holding,
@@ -868,8 +1061,12 @@
     /* 3b. On the ground: jump at the ball to reach its height.
      *
      * A ball resting on the floor sits *below* a standing player, so it
-     * needs a plain hop; a ball that is flying needs the high jump. */
-    if (me.onFloor && dBall < 8.0 && dFloor < dBall) {
+     * needs a plain hop; a ball that is flying needs the high jump.
+     *
+     * Never hop towards a ball that is already coming at us: the hop takes
+     * us straight into it and the ball kills on contact. */
+    var ballClosing = (ball.x - me.x) * ball.vx < 0 || (ball.y - me.y) * ball.vy < 0;
+    if (me.onFloor && dBall < 8.0 && dFloor < dBall && !(ballClosing && dBall < 4.0)) {
       var ballAbove = (ball.y - me.y) > 0.6;
       why = ballAbove ? 'jump at the ball' : 'hop at the ball';
       jump(keys, ballAbove ? 'high' : 'regular');
@@ -1229,7 +1426,9 @@
     lines: [],
     lineCount: 0,
     maxLines: 200000,      // ~1.8 h at 30 Hz
-    startedAt: 0
+    startedAt: 0,
+    round: 0,              // the round the rows below belong to
+    rounds: []             // the finished rounds and how they went
   };
 
   function start() {
@@ -1237,9 +1436,24 @@
     recorder.startedAt = Date.now();
     recorder.lines = [];
     recorder.lineCount = 0;
+    recorder.round = 0;
+    recorder.rounds = [];
   }
 
   function stop() { recorder.enabled = false; }
+
+  /** Called when a round finishes, so the data can be filtered by outcome. */
+  function endRound(id, result, reason) {
+    if (!recorder.enabled) return;
+    var entry = {
+      type: 'round',
+      round: id,
+      result: result || 'unknown',
+      reason: reason || ''
+    };
+    recorder.rounds.push(entry);
+    recorder.lines.push(JSON.stringify(entry));
+  }
 
   function record(state, mask, source, why) {
     if (!recorder.enabled) return;
@@ -1249,6 +1463,7 @@
     var line = {
       n: recorder.lineCount++,
       t: Math.round((Date.now() - recorder.startedAt) * 10) / 10,
+      r: recorder.round,
       f: Array.prototype.slice.call(f),
       a: mask | 0,
       src: source,
@@ -1282,11 +1497,23 @@
   }
 
   function stats() {
+    var wins = 0, losses = 0, unknown = 0;
+    for (var i = 0; i < recorder.rounds.length; i++) {
+      var r = recorder.rounds[i].result;
+      if (r === 'win') wins++;
+      else if (r === 'loss') losses++;
+      else unknown++;
+    }
     return {
       enabled: recorder.enabled,
       lines: recorder.lineCount,
       maxLines: recorder.maxLines,
-      startedAt: recorder.startedAt
+      startedAt: recorder.startedAt,
+      round: recorder.round,
+      rounds: recorder.rounds.length,
+      wins: wins,
+      losses: losses,
+      unknown: unknown
     };
   }
 
@@ -1294,6 +1521,7 @@
     start: start,
     stop: stop,
     record: record,
+    endRound: endRound,
     drain: drain,
     stats: stats,
     state: recorder
@@ -1353,6 +1581,14 @@
     if (!WDB.phys.install()) return;           // the game has not loaded yet
 
     var phys = WDB.phys.state;
+
+    // A round that just finished: tell the recorder how it went so the
+    // training data can be filtered by outcome.
+    var finished = WDB.phys.consumeRound();
+    if (finished) {
+      WDB.recorder.endRound(finished.id, finished.result, finished.reason);
+      state.lastRound = finished;
+    }
     if (!phys.discs.length) return;            // no world yet
 
     var self = phys.self;
@@ -1398,8 +1634,8 @@
     WDB.input.apply(keys);
     WDB.input.refresh(now());
 
+    WDB.recorder.round = WDB.phys.round().id;
     if (CFG.logTrace) WDB.recorder.record(stateObj, WDB.util.namesToMask(Array.from(keys)), source, why);
-
     state.lastDecision = { keys: Array.from(keys), why: why, source: source };
     state.source = source;
     state.tick++;
@@ -1432,6 +1668,8 @@
       joints: phys.joints,
       source: state.source,
       decision: state.lastDecision,
+      lastRound: state.lastRound,
+      round: WDB.phys.round().id,
       calibrating: state.calibrating,
       errors: state.errors,
       lastError: state.lastError,
