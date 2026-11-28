@@ -188,8 +188,12 @@
     /* 3b. On the ground: jump at the ball to reach its height.
      *
      * A ball resting on the floor sits *below* a standing player, so it
-     * needs a plain hop; a ball that is flying needs the high jump. */
-    if (me.onFloor && dBall < 8.0 && dFloor < dBall) {
+     * needs a plain hop; a ball that is flying needs the high jump.
+     *
+     * Never hop towards a ball that is already coming at us: the hop takes
+     * us straight into it and the ball kills on contact. */
+    var ballClosing = (ball.x - me.x) * ball.vx < 0 || (ball.y - me.y) * ball.vy < 0;
+    if (me.onFloor && dBall < 8.0 && dFloor < dBall && !(ballClosing && dBall < 4.0)) {
       var ballAbove = (ball.y - me.y) > 0.6;
       why = ballAbove ? 'jump at the ball' : 'hop at the ball';
       jump(keys, ballAbove ? 'high' : 'regular');
