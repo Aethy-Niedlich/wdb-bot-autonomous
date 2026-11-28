@@ -52,6 +52,8 @@ def normalise_mask(mask: int) -> int:
 def iter_records(paths: Iterable[Path]) -> Iterator[dict]:
     """Yield the parsed records of every trace file."""
     for path in paths:
+        if not path.is_file():
+            continue
         with open(path, "r", encoding="utf-8") as handle:
             for line in handle:
                 line = line.strip()
@@ -65,22 +67,35 @@ def iter_records(paths: Iterable[Path]) -> Iterator[dict]:
 
 def load_dataset(
     paths: Iterable[Path],
-    source: str | None = "expert",
+    source: str | list[str] | tuple[str, ...] | None = ("expert", "policy"),
     min_obs: int = 16,
     require_ball: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (features, actions) for the requested behaviour source.
+    """Return (features, actions) for the requested behaviour source(s).
+
+    `source` may be a single name, a list of names, or None for "everything".
+    The default is both the expert demonstrations *and* the policy's own
+    recordings: once a policy exists the bot plays with it, so most of the
+    collected data is policy data and filtering it out would leave nothing
+    to train on.
 
     `require_ball` drops the rows recorded before the round actually started:
     in the lobby the physics world exists but there is no ball, so those rows
     would teach the policy to stand still.
     """
+    if source is None:
+        wanted = None
+    elif isinstance(source, str):
+        wanted = {source} if source != "any" else None
+    else:
+        wanted = set(source)
+
     features: list[np.ndarray] = []
     actions: list[int] = []
     for rec in iter_records(paths):
         if rec.get("type") == "meta":
             continue
-        if source is not None and rec.get("src") != source:
+        if wanted is not None and rec.get("src") not in wanted:
             continue
         if require_ball:
             state = rec.get("s") or {}
