@@ -203,6 +203,13 @@ async function main() {
   await frame.getByText('Play as Guest', { exact: false }).last().click();
   await page.waitForTimeout(5000);
 
+  // Hand the map geometry to the bot: the live bodies are only anchors, so
+  // the bot cannot work out where the walls really are on its own.
+  if (mapInfo && mapInfo.geometry) {
+    await frame.evaluate((geo) => window.WDB.setConfig({ map: geo }), mapInfo.geometry);
+    log('map geometry handed to the bot');
+  }
+
   /* --- 4. wait for the browser to appear in the roster --------------- */
   let browserPlayer = null;
   for (let i = 0; i < 40 && !browserPlayer; i++) {
