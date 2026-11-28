@@ -70,6 +70,7 @@ def load_dataset(
     source: str | list[str] | tuple[str, ...] | None = ("expert", "policy"),
     min_obs: int = 16,
     require_ball: bool = True,
+    result: str | list[str] | tuple[str, ...] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return (features, actions) for the requested behaviour source(s).
 
@@ -78,6 +79,10 @@ def load_dataset(
     recordings: once a policy exists the bot plays with it, so most of the
     collected data is policy data and filtering it out would leave nothing
     to train on.
+
+    `result` filters by how the round ended ("win", "loss", "unknown"), which
+    is what makes outcome-filtered self-improvement possible: training only
+    on the rounds that were won.
 
     `require_ball` drops the rows recorded before the round actually started:
     in the lobby the physics world exists but there is no ball, so those rows
@@ -90,28 +95,61 @@ def load_dataset(
     else:
         wanted = set(source)
 
+    if result is None:
+        wanted_results = None
+    elif isinstance(result, str):
+        wanted_results = {result} if result != "any" else None
+    else:
+        wanted_results = set(result)
+
     features: list[np.ndarray] = []
     actions: list[int] = []
-    for rec in iter_records(paths):
-        if rec.get("type") == "meta":
+
+    for path in paths:
+        if not path.is_file():
             continue
-        if wanted is not None and rec.get("src") not in wanted:
-            continue
-        if require_ball:
-            state = rec.get("s") or {}
-            if state.get("bx") is None:
+        records = list(iter_records([path]))
+
+        # The outcome of every round in this file. The round ids restart with
+        # every session, so the map is built per file.
+        round_results: dict[int, str] = {}
+        for rec in records:
+            if rec.get("type") == "round":
+                round_results[rec.get("round", -1)] = rec.get("result", "unknown")
+
+        for rec in records:
+            if rec.get("type") in ("meta", "round"):
                 continue
-        feats = rec.get("f")
-        if not isinstance(feats, list) or len(feats) < min_obs:
-            continue
-        vector = np.asarray(feats[:min_obs], dtype=np.float32)
-        if not np.all(np.isfinite(vector)):
-            continue
-        features.append(vector)
-        actions.append(normalise_mask(rec.get("a", 0)))
+            if wanted is not None and rec.get("src") not in wanted:
+                continue
+            if wanted_results is not None:
+                outcome = round_results.get(rec.get("r"))
+                if outcome not in wanted_results:
+                    continue
+            feats = rec.get("f")
+            if not isinstance(feats, list) or len(feats) < min_obs:
+                continue
+            vector = np.asarray(feats[:min_obs], dtype=np.float32)
+            if not np.all(np.isfinite(vector)):
+                continue
+            features.append(vector)
+            actions.append(normalise_mask(rec.get("a", 0)))
+
     if not features:
         return np.zeros((0, min_obs), dtype=np.float32), np.zeros((0,), dtype=np.int64)
     return np.stack(features), np.asarray(actions, dtype=np.int64)
+
+
+def round_outcomes(paths: Iterable[Path]) -> dict[str, int]:
+    """Count how each round ended across the given files."""
+    counts: dict[str, int] = {}
+    for path in paths:
+        for rec in iter_records([path]):
+            if rec.get("type") != "round":
+                continue
+            result = rec.get("result", "unknown")
+            counts[result] = counts.get(result, 0) + 1
+    return counts
 
 
 def balance_report(features: np.ndarray, actions: np.ndarray) -> list[tuple[int, int]]:
