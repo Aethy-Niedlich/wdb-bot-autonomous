@@ -65,8 +65,11 @@ jobs:
           mkdir -p data/traces
           if [ -s runs/latest/trace.jsonl ]; then
             # Cap what we commit so the repository stays small.
-            head -c 4000000 runs/latest/trace.jsonl > "data/traces/$(date -u +%Y%m%d-%H%M%S).jsonl"
+            head -c 2000000 runs/latest/trace.jsonl > "data/traces/$(date -u +%Y%m%d-%H%M%S).jsonl"
           fi
+          # Git keeps every version of every file forever, so old sessions
+          # are dropped from the tree (they stay in the history).
+          node scripts/prune-traces.mjs --keep 12
           if [ -f runs/latest/report.json ]; then
             mkdir -p data/reports
             cp runs/latest/report.json "data/reports/$(date -u +%Y%m%d-%H%M%S).json"
