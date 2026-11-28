@@ -21,7 +21,9 @@
     lines: [],
     lineCount: 0,
     maxLines: 200000,      // ~1.8 h at 30 Hz
-    startedAt: 0
+    startedAt: 0,
+    round: 0,              // the round the rows below belong to
+    rounds: []             // the finished rounds and how they went
   };
 
   function start() {
@@ -29,9 +31,24 @@
     recorder.startedAt = Date.now();
     recorder.lines = [];
     recorder.lineCount = 0;
+    recorder.round = 0;
+    recorder.rounds = [];
   }
 
   function stop() { recorder.enabled = false; }
+
+  /** Called when a round finishes, so the data can be filtered by outcome. */
+  function endRound(id, result, reason) {
+    if (!recorder.enabled) return;
+    var entry = {
+      type: 'round',
+      round: id,
+      result: result || 'unknown',
+      reason: reason || ''
+    };
+    recorder.rounds.push(entry);
+    recorder.lines.push(JSON.stringify(entry));
+  }
 
   function record(state, mask, source, why) {
     if (!recorder.enabled) return;
@@ -41,6 +58,7 @@
     var line = {
       n: recorder.lineCount++,
       t: Math.round((Date.now() - recorder.startedAt) * 10) / 10,
+      r: recorder.round,
       f: Array.prototype.slice.call(f),
       a: mask | 0,
       src: source,
@@ -74,11 +92,23 @@
   }
 
   function stats() {
+    var wins = 0, losses = 0, unknown = 0;
+    for (var i = 0; i < recorder.rounds.length; i++) {
+      var r = recorder.rounds[i].result;
+      if (r === 'win') wins++;
+      else if (r === 'loss') losses++;
+      else unknown++;
+    }
     return {
       enabled: recorder.enabled,
       lines: recorder.lineCount,
       maxLines: recorder.maxLines,
-      startedAt: recorder.startedAt
+      startedAt: recorder.startedAt,
+      round: recorder.round,
+      rounds: recorder.rounds.length,
+      wins: wins,
+      losses: losses,
+      unknown: unknown
     };
   }
 
@@ -86,6 +116,7 @@
     start: start,
     stop: stop,
     record: record,
+    endRound: endRound,
     drain: drain,
     stats: stats,
     state: recorder
