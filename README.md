@@ -200,7 +200,20 @@ resets and the slots are renumbered.
   for the first four or five seconds while already holding the right keys.
 * **One opponent.** A room with two bot instances gives a real 1v1; with one
   instance the opponent is a human or nobody.
-* **The learned policy is only as good as the traces.** The first policy is
+* **Rounds are tracked, so the data can be filtered by outcome.** The bot
+notices when the ball goes past a wall (a goal), when its own disc
+disappears (the ball got it) and when the round resets. Every finished
+round is written to the trace as a separate record, and the trainer can
+train only on the rounds that were won:
+
+```bash
+python3 train/train_bc.py --data data/traces --result win --out models/policy.json
+```
+
+Without that filter the bot only ever imitates itself, which locks in
+whatever it already does — including its mistakes.
+
+**The learned policy is only as good as the traces.** The first policy is
   an imitation of the expert, so it inherits the expert's limits. The
   pipeline supports filtering policy traces and training on them, but the
   self-play loop is not wired up yet.
