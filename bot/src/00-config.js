@@ -75,8 +75,17 @@
     arenaPad: 6,            // metres of slack added around detected geometry
     ballRadius: 1.04,       // fall-back radius of the WDB ball, in metres
     discRadius: 1.0,        // fall-back radius of a player disc, in metres
-    selfCalibrationTicks: 8,// ticks of forced right input used to find our own disc
+    selfCalibrationTicks: 8,// ticks of forced input used to find our own disc
     selfCalibrationDelta: 0.25, // m/s of vx change that counts as "that was us"
+    // Which key we hold while we look for ourselves, and which way we expect
+    // our own disc to move. Two bots in the same room that hold the *same*
+    // key cannot tell their own disc apart from the other's, so the runner
+    // gives every bot its own probe: the first holds right, the second left.
+    calibrationKey: 'right',
+    calibrationSign: 1,     // +1 = look for the disc that speeds up, -1 = slows down
+    // The player id the lobby knows us by. The runner passes it in; if the
+    // physics body with that id is ours, we do not have to guess.
+    lobbyId: null,
 
     /* prediction */
     gravity: 9.8,           // m/s^2, refined at runtime from observed fall
@@ -98,6 +107,10 @@
     policyFile: 'wdb-policy.json',
     policyEnabled: false,   // the trained policy only takes over once it exists
     epsilon: 0.0,           // exploration rate when the policy drives
+    // How often the expert drives instead of the policy (DAgger). The expert
+    // is always asked for a label, but letting it act keeps the visited
+    // states inside the distribution it was written for.
+    expertMix: 0.0,
     logTrace: true,
     traceEveryTicks: 1
   };
