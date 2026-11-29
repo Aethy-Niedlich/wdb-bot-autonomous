@@ -10,6 +10,13 @@
  *
  * `a` is the control bit mask the bot actually applied, `f` the feature vector
  * it saw, `src` whether the expert or the learned policy produced it.
+ *
+ * `x` is the *label*: what the expert would have done in that state. It is
+ * written whenever the policy drives, which is what turns the trace into a
+ * DAgger dataset — the states the policy visits, paired with the teacher's
+ * answer, so the policy can be trained on the mistakes it actually makes.
+ * Without `x` a trace only contains what the bot did, and training on that
+ * would just teach the policy to imitate itself.
  */
 (function (global) {
   'use strict';
@@ -37,6 +44,9 @@
 
   function stop() { recorder.enabled = false; }
 
+  /** Which round the rows below belong to. */
+  function setRound(id) { recorder.round = id | 0; }
+
   /** Called when a round finishes, so the data can be filtered by outcome. */
   function endRound(id, result, reason) {
     if (!recorder.enabled) return;
@@ -50,7 +60,7 @@
     recorder.lines.push(JSON.stringify(entry));
   }
 
-  function record(state, mask, source, why) {
+  function record(state, mask, source, why, expertMask, expertWhy) {
     if (!recorder.enabled) return;
     if (recorder.lineCount >= recorder.maxLines) { recorder.enabled = false; return; }
 
@@ -65,6 +75,13 @@
       why: why || ''
     };
 
+    // The teacher's label for this state (DAgger). Only written when it is
+    // known, so older traces keep working unchanged.
+    if (expertMask !== undefined && expertMask !== null) {
+      line.x = expertMask | 0;
+      line.xw = expertWhy || '';
+    }
+
     var b = state.ball, me = state.self;
     line.s = {
       bx: b ? round(b.x) : null,
@@ -76,6 +93,7 @@
       onF: me.onFloor,
       hold: state.holdingBall,
       side: state.side,
+      team: me.team === undefined ? null : me.team,
       kickoff: state.kickoff
     };
 
@@ -117,6 +135,7 @@
     stop: stop,
     record: record,
     endRound: endRound,
+    setRound: setRound,
     drain: drain,
     stats: stats,
     state: recorder
