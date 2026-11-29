@@ -98,17 +98,27 @@ stepped it:
 The arena is reconstructed from the anchor bodies: the outermost static bodies
 are the goal zones and the floor is where the players stand. The **walls**,
 however, cannot be read that way — the anchor on each side sits in the middle
-of the goal pocket, about 15 m outside the wall itself. The runner therefore
+of the goal pocket, about 12 m outside the wall itself. The runner therefore
 passes the map's geometry to the bot (`runner/map.mjs` derives the walls, the
-goal areas and the floor from the map's shapes), and the bot recovers the live
-offset from the ball waiting at the kickoff spot:
+goal areas, the floor and the list of static bodies from the map's shapes).
+
+To place the map in the live world the bot lines the live static bodies up
+with the map's: it tries every live body against every map body and keeps the
+shift that puts the whole map on top of the live world. (Guessing the shift
+from the ball's position does not work — the ball is only at the kickoff spot
+for a moment, and a wrong guess puts the walls in the wrong place, which is
+how the bot once decided it had scored with the ball nowhere near a goal.)
 
 ```
-map metres  ──▶  live metres = map metres + (ball at rest − ball spawn)
-walls        ±30.42   →  live  0.00 and 60.83
+map metres  ──▶  live metres = map metres + the shift found by matching
+walls        ±46.25   →  live -15.83 and 76.67
 goal areas   ±58.33   →  live -27.92 and 88.75   (matches the live anchors)
 floor        -20.42   →  live 39.55
 ```
+
+The match is done on the **whole** set of static bodies, not on the two
+outermost ones: while the world is still being built the goal markers may be
+missing, and then the anchor in the middle would be taken for a wall.
 
 ### Which goal to attack
 
@@ -116,6 +126,24 @@ The map's goal areas are named after the team that *wins* when the ball gets
 there, and they sit at the **opponent's** end: `"red win"` is at blue's end
 and `"blue win"` at red's end. So the bot always attacks the extreme on the
 far side of the barrier from itself.
+
+### Which half are we on?
+
+"Which half of the map are we on" sounds like a question about our position,
+and that is exactly the trap: the disc crosses the middle constantly, and
+every time it does, the whole mirrored frame flips — the bot then walks
+towards the *other* net. The goal it was carrying the ball to swaps sides
+underneath it.
+
+What does not change is the **team**. A team always spawns on its own half,
+so the kickoff — the one moment when everybody is still at their spawn —
+tells us which half belongs to which team. The bot learns that map from
+*every* disc, not just its own: a bot that briefly locked onto the
+opponent's disc must not be able to poison it. From then on the side
+follows the team id, so the mirrored frame never flips mid-round.
+
+The team ids on this map are 2 (red, which spawns right) and 3 (blue, which
+spawns left), which is what the reference kick-off recordings show.
 
 ### Rounds and outcomes
 
@@ -132,12 +160,22 @@ filtered by how it ended:
 Each finished round is written to the trace as its own record, so the
 trainer can keep only the rounds that were won (`--result win`).
 
+The round ids restart with every session, so each bot writes its **own**
+trace file — two sessions sharing a file would mix their round ids.
+
 ### Identifying our own disc
 
 The game does not tell the client which body is "us". The bot works it out:
-it holds **right** for eight ticks and looks for the disc whose horizontal
-velocity increased. The game only applies thrust to the player whose input it
+it holds a key for eight ticks and looks for the disc whose velocity moved
+the way it should. The game only applies thrust to the player whose input it
 received, so that is us. The identification is redone after every round reset.
+
+Which key matters when two bots share the room. If both hold "right", each
+of them sees the other one's disc speed up as well and cannot tell the two
+apart — it locks onto whichever disc happened to move more, and from then on
+it is playing the opponent. So every bot gets its own probe: the runner
+hands the first bot "right" (and looks for the disc that speeds up) and the
+second one "left" (and looks for the disc that slows down).
 
 ## 4. The two brains
 
@@ -182,17 +220,56 @@ The game listens for DOM keyboard events, so the bot dispatches synthetic
 
 ## 6. Learning loop
 
+The bot learns by **outcome-filtered DAgger**: the policy plays, the expert
+labels what it saw, and only the rounds that were won are used for training.
+
 ```
   match ──► trace.jsonl ──► train_bc.py ──► models/policy.json ──┐
-     ▲                                                         │
+     ▲                    (--source teacher                  │
+     │                     --result auto)                     │
      └─────────────────────────────────────────────────────────┘
                               (committed to the repository)
 ```
 
-Each decision writes one NDJSON line with the feature vector, the control
-mask that was applied and the reason the expert gave. The trainer filters the
-rows (a single behaviour source, and only rows where the ball existed),
-clones the expert's behaviour and exports the weights.
+### The teacher label
+
+Every recorded row carries two masks:
+
+| field | meaning |
+|---|---|
+| `a` | the control mask the bot actually applied |
+| `x` | the control mask the **expert** would have applied in that state |
+
+`x` is written on every step, even when the policy is the one driving. That
+is what makes the data useful: without it the trace only says what the policy
+did, and training on that teaches the policy to imitate itself. With it, the
+trace says *the states the policy visited, and what the teacher would have
+done there* — which is exactly the dataset DAgger asks for.
+
+The trainer keeps the two apart. `--source expert` uses the teacher's label,
+`--source policy` uses the policy's own action, and `--source teacher` is the
+strict subset: only rows that carry an explicit `x`. A row with a label
+belongs to the expert set alone, so a state never ends up with two different
+labels.
+
+### The outcome filter
+
+Each finished round is written to the trace as its own record
+(`{"type":"round","round":7,"result":"win","reason":"goal"}`), and the rows
+belonging to it carry that round's id. `--result win` keeps only the rounds
+that were won, so the policy is trained on the situations that actually
+worked. `--result auto` — the default in the training workflow — prefers the
+won rounds and falls back to everything when there are not enough of them yet.
+
+### Mixing
+
+`--expert-mix` decides how often the expert is allowed to *act* rather than
+just label. The label is written either way; mixing only decides who drives.
+It keeps the visited states inside the distribution the expert was written
+for, which matters because the expert's advice is only good in states it
+understands.
+
+### Guard rails
 
 `train/train_bc.py` refuses to write a model from fewer than 200 samples, so
 a broken run cannot replace a good policy with noise.
