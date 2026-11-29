@@ -187,12 +187,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Behaviour cloning for the WDB bot")
     parser.add_argument("--data", nargs="*", default=None, help="trace files (default: runs/*/trace.jsonl)")
     parser.add_argument("--out", default=str(REPO_ROOT / "models" / "policy.json"))
-    parser.add_argument("--source", default="expert,policy",
+    parser.add_argument("--source", default="teacher",
                         help="comma separated behaviour sources to train on "
-                             "(expert, policy, any)")
-    parser.add_argument("--result", default="any",
+                             "(expert, teacher, policy, any). The default is "
+                             "'teacher': the rows the expert labelled, which is "
+                             "what the DAgger loop needs. 'any' also picks up "
+                             "the policy imitating itself")
+    parser.add_argument("--result", default="auto",
                         help="comma separated round outcomes to train on "
-                             "(win, loss, unknown, any)")
+                             "(win, loss, unknown, any). The default 'auto' "
+                             "prefers the rounds we won and falls back to every "
+                             "round when there are not enough of them")
     parser.add_argument("--hidden", type=int, default=64)
     parser.add_argument("--epochs", type=int, default=120)
     parser.add_argument("--lr", type=float, default=3e-3)
@@ -213,7 +218,21 @@ def main() -> int:
 
     sources = None if args.source == "any" else [s.strip() for s in args.source.split(",") if s.strip()]
     results = None if args.result == "any" else [r.strip() for r in args.result.split(",") if r.strip()]
+
+    # 'auto' is the outcome-filtered DAgger default: learn from the rounds we
+    # won, but do not throw the data away when there are not any yet.
+    auto_results = args.result == "auto"
+    if auto_results:
+        results = ["win"]
+
     features, actions = load_dataset(files, source=sources, result=results)
+    if auto_results and len(features) < args.min_samples:
+        fallback, actions = load_dataset(files, source=sources, result=None)
+        if len(fallback) > len(features):
+            print(f"only {len(features)} samples from won rounds — "
+                  f"falling back to all {len(fallback)} samples")
+            features, actions = fallback, actions
+            results = None
     print(f"{len(features)} samples from {len(files)} trace file(s), source={args.source}, "
           f"result={args.result}")
 
@@ -223,12 +242,16 @@ def main() -> int:
 
     # show how much of the data came from each behaviour
     mix: dict[str, int] = {}
+    taught = 0
     for path in files:
         for rec in iter_records([path]):
-            if rec.get("type") == "meta":
+            if rec.get("type") in ("meta", "round"):
                 continue
             mix[rec.get("src", "?")] = mix.get(rec.get("src", "?"), 0) + 1
+            if rec.get("x") is not None:
+                taught += 1
     print("  behaviour mix:", mix)
+    print(f"  teacher labels available: {taught} row(s)")
     if len(features) < args.min_samples:
         message = (f"not enough samples ({len(features)} < {args.min_samples}); "
                    f"collect more play time")
