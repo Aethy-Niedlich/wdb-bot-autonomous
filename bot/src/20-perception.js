@@ -47,13 +47,18 @@
   /**
    * Build the symmetric state used by both the expert controller and the
    * learned policy.
+   *
+   * `side` is which half of the map we belong to. It is passed in (the round
+   * tracker decides it at the kickoff) because deriving it from our own
+   * position would flip the whole mirrored frame every time the disc
+   * crossed the middle of the map.
    */
-  function buildState(self, ball, discs, arena, joints) {
+  function buildState(self, ball, discs, arena, joints, side) {
     if (!self || !arena) return null;
 
     var midX = (arena.minX + arena.maxX) / 2;
     var floorY = arena.floorY;
-    var side = self.x < midX ? 'left' : 'right';
+    if (!side) side = self.x < midX ? 'left' : 'right';
     var sign = mirrorSign(side);
 
     /* The goal we attack.
@@ -66,10 +71,11 @@
      *
      * The wall anchors (the side walls) sit between the play area and the
      * goal area, so the ball counts as scored once it is *past* the wall. */
-    var ourGoalX = side === 'left' ? arena.maxX : arena.minX;
-    var theirGoalX = side === 'left' ? arena.minX : arena.maxX;
+    // The net we attack (it is at the opponent's end) and the net we defend.
+    var attackGoalX = side === 'left' ? arena.maxX : arena.minX;
+    var ownGoalX = side === 'left' ? arena.minX : arena.maxX;
     var goal = {
-      x: ourGoalX,
+      x: attackGoalX,
       y: floorY,
       // where the ball has to get to: just behind the wall we are attacking
       lineX: side === 'left' ? arena.wallRight : arena.wallLeft
@@ -110,7 +116,8 @@
     var state = {
       self: {
         x: self.x, y: self.y, vx: self.vx, vy: self.vy,
-        id: self.id, onFloor: onFloor
+        id: self.id, onFloor: onFloor,
+        team: self.team === undefined ? null : self.team
       },
       ball: ball ? {
         x: ball.x, y: ball.y, vx: ball.vx, vy: ball.vy, id: ball.id,
@@ -122,7 +129,7 @@
       midX: midX,
       floorY: floorY,
       goal: goal,
-      theirGoalX: theirGoalX,
+      ownGoalX: ownGoalX,
       side: side,
       sign: sign,
       holdingBall: holding,
