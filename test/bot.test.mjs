@@ -455,8 +455,8 @@ test('the team id decides the side once it is known', () => {
 
   // Team 2 spawns on the right, so at the kickoff we are on the right.
   WDB.phys.resetRounds();
-  const self = { id: 0, x: 45, y: 38.58, vx: 0, vy: 0, r: 1, team: 2 };
-  const rival = { id: 1, x: 22, y: 38.58, vx: 0, vy: 0, r: 1, team: 3 };
+  const self = { id: 0, x: 57, y: 38.58, vx: 0, vy: 0, r: 1, team: 2 };
+  const rival = { id: 1, x: 4, y: 38.58, vx: 0, vy: 0, r: 1, team: 3 };
   WDB.phys.observe(self, at(mid + 20, 5), arena, [self, rival]);
   assert.equal(WDB.phys.round().side, 'right');
 
@@ -477,16 +477,18 @@ test('the team id decides the side once it is known', () => {
   // must not be able to poison it: the rival's disc is what teaches us that
   // team 3 is the blue one.
   WDB.phys.resetRounds();
-  const us = { id: 0, x: 45, y: 38.58, vx: 0, vy: 0, r: 1, team: 2 };
-  const other = { id: 1, x: 22, y: 38.58, vx: 0, vy: 0, r: 1, team: 3 };
+  const us = { id: 0, x: 57, y: 38.58, vx: 0, vy: 0, r: 1, team: 2 };
+  const other = { id: 1, x: 4, y: 38.58, vx: 0, vy: 0, r: 1, team: 3 };
   WDB.phys.observe(us, at(mid + 20, 5), arena, [us, other]);
   assert.equal(WDB.phys.round().side, 'right');
 
-  // Now pretend we are the other team: the side must follow the team, not
-  // the position we happen to stand in.
+  // Now pretend we are the other team. Both players are at their spawn, so
+  // the map says team 3 is the blue one and owns the left half — and our
+  // side must follow the team, not the position we happen to stand in.
   WDB.phys.resetRounds();
-  const blue = { id: 0, x: 45, y: 38.58, vx: 0, vy: 0, r: 1, team: 3 };
-  WDB.phys.observe(blue, at(mid + 20, 5), arena, [blue, other]);
+  const blue = { id: 0, x: 4, y: 38.58, vx: 0, vy: 0, r: 1, team: 3 };
+  const red = { id: 1, x: 57, y: 38.58, vx: 0, vy: 0, r: 1, team: 2 };
+  WDB.phys.observe(blue, at(mid - 20, 5), arena, [blue, red]);
   assert.equal(WDB.phys.round().side, 'left', 'team 3 owns the left half');
 });
 
