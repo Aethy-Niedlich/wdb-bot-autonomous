@@ -98,6 +98,15 @@ export function computeGeometry(mapJson) {
   const goalLeft = goalXs.length ? Math.min(...goalXs) : null;
   const goalRight = goalXs.length ? Math.max(...goalXs) : null;
 
+  // Every static body of the map, in metres. The live world has exactly
+  // these bodies (shifted), so the bot can line them up to find out where
+  // the map ended up in the live world.
+  const anchors = [];
+  for (const body of bodies) {
+    if (!body.s || body.s.type !== 's') continue;   // 's' = static, 'd' = dynamic
+    anchors.push({ x: body.p[0] / ppm, y: body.p[1] / ppm, name: body.s.n || '' });
+  }
+
   return {
     // where the ball waits for the kickoff, relative to the map origin
     ballSpawn: ballBody ? { x: ballBody.p[0] / ppm, y: ballBody.p[1] / ppm } : { x: 0, y: 0 },
@@ -108,7 +117,9 @@ export function computeGeometry(mapJson) {
     goalLeft: goalLeft,
     goalRight: goalRight,
     // the top surface of the floor
-    floorY: floor !== null ? floor / ppm : null
+    floorY: floor !== null ? floor / ppm : null,
+    // the static bodies, so the bot can line the live world up with the map
+    anchors: anchors
   };
 }
 
