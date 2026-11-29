@@ -34,10 +34,20 @@ jobs:
         run: pip install --quiet numpy torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Train the policy from the recorded matches
+        # Outcome-filtered DAgger:
+        #   --source teacher  train on the rows the expert labelled, i.e. the
+        #                     states the policy visited and what the teacher
+        #                     would have done there. Training on what the
+        #                     policy itself did would only teach it to repeat
+        #                     itself.
+        #   --result auto     prefer the rounds that were won; fall back to
+        #                     every round when there are not enough of them yet.
         run: |
           python3 train/train_bc.py \
             --data data/traces \
             --out models/policy.json \
+            --source teacher \
+            --result auto \
             --epochs 120 \
             --allow-small
 
