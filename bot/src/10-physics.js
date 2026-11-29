@@ -34,8 +34,9 @@
     joints: [],             // every joint in the world (grapples included)
     mapGeometry: null,      // the map's geometry, in map metres
     liveOrigin: null,       // where the map origin ended up in the live world
-    round: round,           // the round we are in and how it went
+    round: null,            // the round we are in and how it went
     selfId: null,           // arrayID of our own disc (null = not identified yet)
+    ourTeam: null,          // the team we play for (it never changes)
     self: null,             // convenience pointer to our disc
     gravity: 9.8            // m/s^2, refined from observed free fall
   };
@@ -145,19 +146,71 @@
     liveOrigin = null;          // recompute with the new geometry
   }
 
-  function updateOrigin(ball, arena) {
-    if (!mapGeometry || liveOrigin || !ball || !arena) return;
-    var speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
-    if (speed > 0.5) return;                       // the ball is moving
-    var mid = (arena.minX + arena.maxX) / 2;
-    if (Math.abs(ball.x - mid) > 5) return;         // not the kickoff spot
-    liveOrigin = {
-      x: ball.x - mapGeometry.ballSpawn.x,
-      y: ball.y - mapGeometry.ballSpawn.y
-    };
+  /**
+   * Where did the map end up in the live world?
+   *
+   * The live world has exactly the map's static bodies, only shifted. So we
+   * line them up: try every live body against every map body, keep the shift
+   * that puts the whole map on top of the live world, and use it to place the
+   * walls where the map says they are.
+   *
+   * (Guessing the shift from the ball's position does not work: the ball is
+   * only at the kickoff spot for a moment, and when it is somewhere else the
+   * guess puts the walls in the wrong place — which is how the bot decided
+   * it had scored when the ball was nowhere near a goal.)
+   */
+  function recoverOrigin(liveAnchors) {
+    if (!mapGeometry || !mapGeometry.anchors || !mapGeometry.anchors.length) return null;
+    var mapAnchors = mapGeometry.anchors;
+    if (!liveAnchors.length) return null;
+
+    var best = null, bestError = Infinity;
+    for (var i = 0; i < liveAnchors.length; i++) {
+      for (var j = 0; j < mapAnchors.length; j++) {
+        var dx = liveAnchors[i].x - mapAnchors[j].x;
+        var dy = liveAnchors[i].y - mapAnchors[j].y;
+        var error = 0;
+        for (var k = 0; k < mapAnchors.length; k++) {
+          var tx = mapAnchors[k].x + dx;
+          var ty = mapAnchors[k].y + dy;
+          var near = nearestAnchor(liveAnchors, tx, ty);
+          error += near * near;
+        }
+        if (error < bestError) { bestError = error; best = { x: dx, y: dy }; }
+      }
+    }
+
+    // An average error of more than half a metre means we lined the wrong
+    // bodies up; better to wait than to place the walls in the wrong spot.
+    if (!best || bestError / mapAnchors.length > 0.25) return null;
+    return best;
+  }
+
+  function nearestAnchor(liveAnchors, x, y) {
+    var best = Infinity;
+    for (var i = 0; i < liveAnchors.length; i++) {
+      var dx = liveAnchors[i].x - x;
+      var dy = liveAnchors[i].y - y;
+      var d = dx * dx + dy * dy;
+      if (d < best) best = d;
+    }
+    return Math.sqrt(best);
+  }
+
+  /** Find the shift between the map and the live world, once. */
+  function updateOrigin(arena) {
+    if (!mapGeometry || liveOrigin || !arena) return;
+    var origin = recoverOrigin(arena.anchors || []);
+    if (origin) liveOrigin = origin;
   }
 
   /** Replace the anchor based walls with the real ones from the map. */
+  /**
+   * The live world has the map's static bodies, only shifted. Once the shift
+   * is known the walls are placed where the *map* says they are, which is the
+   * only way to get them right: the live anchors sit in the middle of the
+   * goal pockets, not on the wall.
+   */
   function applyMapGeometry(arena) {
     if (!arena || !mapGeometry || !liveOrigin) return arena;
     if (mapGeometry.wallLeft === null || mapGeometry.wallRight === null) return arena;
@@ -183,17 +236,26 @@
    *             midX:number,ceilingY:number}}
    */
   function computeArena(bodies, discs) {
-    var xs = [];
-    var minStaticY = Infinity;
-    var maxStaticY = -Infinity;
-
+    var anchors = [];
     for (var i = 0; i < bodies.length; i++) {
       var b = bodies[i];
       if (b.type === 2) continue;             // only static geometry
       if (b.r !== null && b.r > 1.5) continue; // goal-zone markers
-      xs.push(b.x);
-      if (b.y < minStaticY) minStaticY = b.y;
-      if (b.y > maxStaticY) maxStaticY = b.y;
+      anchors.push({ x: b.x, y: b.y });
+    }
+    return buildArena(anchors, discs);
+  }
+
+  function buildArena(anchors, discs) {
+    var xs = [];
+    var minStaticY = Infinity;
+    var maxStaticY = -Infinity;
+
+    for (var i = 0; i < anchors.length; i++) {
+      var a = anchors[i];
+      xs.push(a.x);
+      if (a.y < minStaticY) minStaticY = a.y;
+      if (a.y > maxStaticY) maxStaticY = a.y;
     }
     if (!xs.length) return null;
 
@@ -207,7 +269,9 @@
 
     var goalLeft = unique[0];
     var goalRight = unique[unique.length - 1];
-    // The side walls are the next anchors inwards.
+    // The side walls are the next anchors inwards. This is only a guess: the
+    // map knows exactly where the walls are, so the guess is replaced as soon
+    // as the origin is known (see applyMapGeometry).
     var wallLeft = unique.length > 2 ? unique[1] : goalLeft;
     var wallRight = unique.length > 2 ? unique[unique.length - 2] : goalRight;
     var midX = (goalLeft + goalRight) / 2;
@@ -233,7 +297,8 @@
       goalRight: goalRight,
       wallLeft: wallLeft,
       wallRight: wallRight,
-      midX: midX
+      midX: midX,
+      anchors: anchors
     };
   }
 
@@ -298,7 +363,7 @@
     phys.ball = ball;
     var arena = computeArena(bodies, discs);
     if (arena) {
-      updateOrigin(phys.ball, arena);
+      updateOrigin(arena);
       phys.arena = applyMapGeometry(arena);
     }
     phys.joints = readJoints(world);
@@ -308,7 +373,7 @@
     if (hadSelf && !phys.self) round.died = true;
 
     // The arena is only reliable once the geometry has been seen.
-    if (phys.arena) observeRound(phys.self, phys.ball, phys.arena);
+    if (phys.arena) observeRound(phys.self, phys.ball, phys.arena, phys.discs);
   }
 
   /* -------------------------------------------------- who are we? (calibrate) */
@@ -318,20 +383,66 @@
   }
 
   /** The disc we identified earlier, if it is still around. */
+  /**
+   * Which disc is ours?
+   *
+   * Three sources of truth, in the order they are trusted:
+   *
+   *   1. The disc we locked onto before, as long as it is still there.
+   *   2. Our **team**. The team never changes during a match, and in a 1v1
+   *      the opponent is on the other team — so once we know our team there
+   *      is only ever one disc that can be us. This is what makes the
+   *      identification survive a respawn, which gives the disc a new id.
+   *   3. The player id the lobby knows us by, which works until the first
+   *      respawn renumbers the bodies.
+   *
+   * Only when none of those work does the calibration take over.
+   */
   function findSelf(discs) {
-    if (phys.selfId === null) return null;
-    for (var i = 0; i < discs.length; i++) {
-      if (discs[i].id === phys.selfId) return discs[i];
+    if (phys.selfId !== null) {
+      for (var i = 0; i < discs.length; i++) {
+        if (discs[i].id === phys.selfId) return discs[i];
+      }
+      phys.selfId = null;   // we died and the body is gone
     }
-    phys.selfId = null;   // the round restarted and the slots were renumbered
+
+    // Our team: in a 1v1 there is exactly one disc on it.
+    if (phys.ourTeam !== null && phys.ourTeam !== undefined) {
+      for (var t = 0; t < discs.length; t++) {
+        if (discs[t].team === phys.ourTeam) {
+          phys.selfId = discs[t].id;
+          return discs[t];
+        }
+      }
+    }
+
+    // The lobby knows every player by an id. When the physics body carries
+    // the same id, that body is us and there is nothing to guess.
+    var lobbyId = WDB.CFG.lobbyId;
+    if (lobbyId !== null && lobbyId !== undefined) {
+      for (var j = 0; j < discs.length; j++) {
+        if (discs[j].id === lobbyId) {
+          phys.selfId = lobbyId;
+          if (discs[j].team !== null && discs[j].team !== undefined) {
+            phys.ourTeam = discs[j].team;
+          }
+          return discs[j];
+        }
+      }
+    }
     return null;
   }
 
   /**
    * We do not get told which physics body belongs to us, so we find out:
-   * hold "right" for a few ticks and see which disc accelerates. The game
-   * applies thrust only to the player whose input we send, so the disc that
-   * speeds up is us.
+   * hold a key for a few ticks and see which disc moves the way we expect.
+   * The game applies thrust only to the player whose input we send, so the
+   * disc that moves is us.
+   *
+   * Which key we hold matters when two bots share the room: if both hold
+   * "right", each of them sees the other one's disc speed up as well and
+   * cannot tell which is which. Every bot is therefore given its own probe
+   * (see CFG.calibrationKey / CFG.calibrationSign).
    *
    * The state machine has to be called *before* the key is pressed, otherwise
    * the baseline already contains part of our own acceleration.
@@ -353,18 +464,23 @@
       cal.ticks++;
       if (cal.ticks < WDB.CFG.selfCalibrationTicks) return false;
 
+      var sign = WDB.CFG.calibrationSign === -1 ? -1 : 1;
       var best = null;
       var bestDelta = WDB.CFG.selfCalibrationDelta;
       for (var j = 0; j < phys.discs.length; j++) {
         var d = phys.discs[j];
+        // Our team never changes, and in a 1v1 the opponent is on the other
+        // one, so a disc of the wrong team is never us.
+        if (phys.ourTeam !== null && phys.ourTeam !== undefined && d.team !== phys.ourTeam) continue;
         var prev = cal.before[d.id];
         if (prev === undefined) continue;
-        var delta = d.vx - prev;
+        var delta = (d.vx - prev) * sign;
         if (delta > bestDelta) { bestDelta = delta; best = d; }
       }
       cal.state = 'idle';
       if (best) {
         phys.selfId = best.id;
+        if (best.team !== null && best.team !== undefined) phys.ourTeam = best.team;
         return true;
       }
       return false;
@@ -377,6 +493,7 @@
   function resetCalibration() {
     cal.state = 'idle';
     phys.selfId = null;
+    // The team survives: it is a property of the player, not of the body.
   }
 
   /* --------------------------------------------------------- round outcomes */
@@ -396,7 +513,7 @@
     id: 0,
     phase: 'idle',       // 'idle' | 'playing' | 'finished'
     centerTicks: 0,
-    side: null,          // 'left' or 'right', remembered across rounds
+    side: null,          // 'left' or 'right', fixed for the whole round
     goalForUs: false,
     goalAgainst: false,
     died: false,
@@ -410,27 +527,75 @@
   var CENTER_TICKS_TO_END = 5;   // ~150 ms at 30 Hz
   var GOAL_TOLERANCE = 0.3;      // metres past the wall that counts
 
-  function observeRound(self, ball, arena) {
+  phys.round = round;   // the state object wants the live tracker too
+
+  /**
+   * Which half of the map is ours?
+   *
+   * The obvious answer — "the half our disc is standing in" — is wrong: the
+   * disc crosses the middle all the time, and every time it does, the whole
+   * mirrored frame flips and the bot starts walking towards the other net.
+   *
+   * What does not change is the *team*. A team always spawns on its own
+   * half, so at the kickoff — the one moment when everybody is still at
+   * their spawn — every disc tells us which half its team owns. We learn
+   * that map once and then look our own team up in it.
+   *
+   * Learning it from *all* the discs, rather than only from our own, means
+   * a bot that briefly locked onto the wrong disc cannot poison the map.
+   */
+  var teamSide = {};   // team id -> 'left' | 'right'
+
+  function learnTeamSides(discs, arena) {
+    if (!discs || !discs.length) return;
+    var midX = (arena.minX + arena.maxX) / 2;
+    for (var i = 0; i < discs.length; i++) {
+      var d = discs[i];
+      if (d.team === null || d.team === undefined) continue;
+      teamSide[d.team] = d.x < midX ? 'left' : 'right';
+    }
+  }
+
+  function resolveSide(self, arena) {
+    if (!self) return round.side;
+    var team = self.team;
+
+    if (team !== null && team !== undefined && teamSide[team]) {
+      return teamSide[team];
+    }
+
+    // We do not know our team yet (or the game does not tell us): fall back
+    // to our position. This is only used at the kickoff, so it is the
+    // position we spawned at.
+    var midX = (arena.minX + arena.maxX) / 2;
+    return self.x < midX ? 'left' : 'right';
+  }
+
+  function observeRound(self, ball, arena, discs) {
     if (!arena || !ball) return;
 
-    // Remember which side we are on; the geometry does not change between
-    // rounds, so one lookup is enough.
-    if (self) {
-      var midX = (arena.minX + arena.maxX) / 2;
-      round.side = self.x < midX ? 'left' : 'right';
-    }
-    var onLeft = round.side !== 'right';
-    var ourWall = onLeft ? arena.wallRight : arena.wallLeft;
-    var theirWall = onLeft ? arena.wallLeft : arena.wallRight;
-
-    // The ball sitting at the kickoff spot again means the round is over.
-    var mid = (arena.minX + arena.maxX) / 2;
+    var midX = (arena.minX + arena.maxX) / 2;
+    var mid = midX;
     var atCenter = Math.abs(ball.x - mid) < 3 && Math.abs(ball.vx) < 1;
     round.centerTicks = atCenter ? round.centerTicks + 1 : 0;
 
     if (round.phase === 'playing') {
-      if (ball.x > ourWall + GOAL_TOLERANCE) round.goalForUs = true;
-      if (ball.x < theirWall - GOAL_TOLERANCE) round.goalAgainst = true;
+      // The side is fixed for the whole round: it is decided at the
+      // kickoff, when everybody is still on its own half.
+      var onLeft = round.side !== 'right';
+      var ourWall = onLeft ? arena.wallRight : arena.wallLeft;
+      var theirWall = onLeft ? arena.wallLeft : arena.wallRight;
+
+      // A goal is the ball getting *past* the wall, on the far side of it.
+      // Which way "past" is depends on the side we are on: a player on the
+      // left attacks the right hand goal, a player on the right the left one.
+      if (onLeft) {
+        if (ball.x > ourWall + GOAL_TOLERANCE) round.goalForUs = true;
+        if (ball.x < theirWall - GOAL_TOLERANCE) round.goalAgainst = true;
+      } else {
+        if (ball.x < ourWall - GOAL_TOLERANCE) round.goalForUs = true;
+        if (ball.x > theirWall + GOAL_TOLERANCE) round.goalAgainst = true;
+      }
       if (ball.x < round.minBallX) round.minBallX = ball.x;
       if (ball.x > round.maxBallX) round.maxBallX = ball.x;
 
@@ -446,12 +611,12 @@
     if (round.phase === 'finished') {
       // The result has been picked up and the ball is moving again: the next
       // round has begun.
-      if (!round.pending && !atCenter) resetRound(ball);
+      if (!round.pending && !atCenter) startRound(ball, self, arena, discs);
       return;
     }
 
     // idle: the first kickoff of the match.
-    if (!atCenter) resetRound(ball);
+    if (!atCenter) startRound(ball, self, arena, discs);
   }
 
   function closeRound() {
@@ -473,6 +638,14 @@
   }
 
   /** Start a fresh round, clearing the outcome flags. */
+  function startRound(ball, self, arena, discs) {
+    resetRound(ball);
+    // Everybody is at their spawn right now, so this is the moment to learn
+    // which half belongs to which team.
+    learnTeamSides(discs, arena);
+    round.side = resolveSide(self, arena);
+  }
+
   function resetRound(ball) {
     round.id++;
     round.phase = 'playing';
@@ -484,6 +657,25 @@
     round.maxBallX = ball ? ball.x : -Infinity;
     round.result = null;
     round.reason = '';
+  }
+
+  /** Forget everything about the current round (used by the tests). */
+  function resetRounds() {
+    round.id = 0;
+    round.phase = 'idle';
+    round.centerTicks = 0;
+    round.side = null;
+    round.goalForUs = false;
+    round.goalAgainst = false;
+    round.died = false;
+    round.minBallX = Infinity;
+    round.maxBallX = -Infinity;
+    round.result = null;
+    round.reason = '';
+    round.pending = null;
+    teamSide = {};
+    phys.ourTeam = null;
+    phys.selfId = null;
   }
 
   /** Hand the finished round to the caller (the recorder) exactly once. */
@@ -515,6 +707,14 @@
     joints: function () { return phys.joints; },
     round: function () { return round; },
     consumeRound: consumeRound,
+    resetRounds: resetRounds,
+    /** Build the arena from a list of live anchors (used by the tests). */
+    arenaFrom: function (anchors) {
+      var arena = buildArena(anchors || [], phys.discs);
+      if (!arena) return null;
+      updateOrigin(arena);
+      return applyMapGeometry(arena);
+    },
     /** Feed one observation into the round tracker (also used by the tests). */
     observe: observeRound,
     setMapGeometry: setMapGeometry,
