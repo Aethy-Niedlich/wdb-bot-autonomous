@@ -724,6 +724,10 @@
     for (var i = 0; i < discs.length; i++) {
       var d = discs[i];
       if (d.team === null || d.team === undefined) continue;
+      // Only learn from a disc that is clearly on its own half. A disc that
+      // is still near the middle (the countdown, a respawn) would poison the
+      // map, and the next kickoff will do better.
+      if (Math.abs(d.x - midX) < 10) continue;
       teamSide[d.team] = d.x < midX ? 'left' : 'right';
     }
   }
