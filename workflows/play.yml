@@ -50,7 +50,9 @@ jobs:
         run: node bot/build.mjs
 
       - name: Play a match
-        run: node runner/play.mjs --minutes "$WDB_MINUTES" --out "$WDB_OUT"
+        # Two bots join the same room: with a single player the round never
+        # gets played, so no goals and no round outcomes would be recorded.
+        run: node runner/play.mjs --minutes "$WDB_MINUTES" --out "$WDB_OUT" --opponent 1
 
       - name: Upload the match artefacts
         if: always()
@@ -63,10 +65,13 @@ jobs:
       - name: Keep the training data in the repository
         run: |
           mkdir -p data/traces
-          if [ -s runs/latest/trace.jsonl ]; then
+          # Every bot writes its own trace file; they are kept apart because
+          # the round ids restart with every session.
+          for trace in runs/latest/trace*.jsonl; do
+            [ -s "$trace" ] || continue
             # Cap what we commit so the repository stays small.
-            head -c 2000000 runs/latest/trace.jsonl > "data/traces/$(date -u +%Y%m%d-%H%M%S).jsonl"
-          fi
+            head -c 2000000 "$trace" > "data/traces/$(date -u +%Y%m%d-%H%M%S)-$(basename "$trace")"
+          done
           # Git keeps every version of every file forever, so old sessions
           # are dropped from the tree (they stay in the history).
           node scripts/prune-traces.mjs --keep 12
