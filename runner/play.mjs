@@ -57,6 +57,15 @@ const CONFIG = {
   user: args.user || process.env.BONK_USER || null,
   pass: args.pass || process.env.BONK_PASS || null,
   guestName: args['guest-name'] || process.env.BONK_GUEST_NAME || 'WDB Bot',
+  // A second bot in the same room. Without an opponent the round never
+  // starts: the ball just sits at the kickoff spot and nothing happens.
+  opponent: args.opponent === undefined
+    ? (process.env.WDB_OPPONENT === '0' ? 0 : 1)
+    : Number(args.opponent),
+  // DAgger knobs: how often the expert drives instead of the policy, and how
+  // often the policy picks a random action.
+  expertMix: Number(args['expert-mix'] ?? process.env.WDB_EXPERT_MIX ?? 0),
+  epsilon: Number(args.epsilon ?? process.env.WDB_EPSILON ?? 0),
   headless: args.headless === true || process.env.WDB_HEADFUL !== '1',
   policyFile: args.policy || process.env.WDB_POLICY || path.join(repoRoot, 'models', 'policy.json'),
   botScript: args.bot || path.join(repoRoot, 'bot', 'dist', 'wdb-bot.user.js'),
@@ -154,7 +163,11 @@ async function main() {
         maxPlayers: CONFIG.maxPlayers,
         mode: CONFIG.mode,
         rounds: CONFIG.rounds,
-        map: mapInfo.blob
+        map: mapInfo.blob,
+        // With teams switched on the room can hand red and blue out, so the
+        // two bots end up on opposite sides. Without it both land in FFA and
+        // they play on the same side of the map.
+        teamsEnabled: CONFIG.opponent > 0
       },
       hidden: true,
       timeoutMs: 20000
@@ -162,18 +175,20 @@ async function main() {
   }
   log('room:', room.shareLink);
 
-  const players = new Map();
+  const roster = new Map();
+  const joinOrder = [];
   room.on('player-join', (p) => {
-    players.set(p.id, p);
+    roster.set(p.id, p);
+    if (!joinOrder.includes(p.id)) joinOrder.push(p.id);
     log('player joined:', p.userName, '#' + p.id);
   });
   room.on('player-leave', (p) => {
-    players.delete(p.id);
+    roster.delete(p.id);
     log('player left:', p.userName, '#' + p.id);
   });
   room.on('room-dead', (reason) => log('room dead:', JSON.stringify(reason)));
 
-  /* --- 2. browser ---------------------------------------------------- */
+  /* --- 2. browsers --------------------------------------------------- */
   const launchOptions = {
     headless: CONFIG.headless,
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=swiftshader']
@@ -181,45 +196,107 @@ async function main() {
   // CI images sometimes ship a system chromium instead of the playwright build.
   const chromiumPath = args['chromium-path'] || process.env.WDB_CHROMIUM_PATH;
   if (chromiumPath) launchOptions.executablePath = chromiumPath;
-  const browser = await chromium.launch(launchOptions);
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await context.addInitScript(botSource);
 
-  const page = await context.newPage();
-  page.on('pageerror', (e) => log('page error:', String(e.message || e).slice(0, 160)));
-  if (CONFIG.debug) page.on('console', (m) => console.log('  page:', m.text().slice(0, 200)));
+  /**
+   * Open the room in a fresh browser and log in as a guest.
+   * A second player is what actually starts the match: the headless room
+   * host never sends inputs, so with one player the round never begins.
+   */
+  async function joinAs(name, index) {
+    const browser = await chromium.launch(launchOptions);
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript(botSource);
+    const page = await context.newPage();
+    page.on('pageerror', (e) => log(`[${name}] page error:`, String(e.message || e).slice(0, 160)));
+    if (CONFIG.debug) page.on('console', (m) => console.log(`  [${name}]`, m.text().slice(0, 200)));
 
-  log('opening', room.shareLink);
-  await page.goto(room.shareLink, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.waitForTimeout(8000);
+    log(`[${name}] opening`, room.shareLink);
+    await page.goto(room.shareLink, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForTimeout(8000);
 
-  const gameFrame = () => page.frames().find((f) => f.url().includes('gameframe'));
+    const frame = page.frames().find((f) => f.url().includes('gameframe'));
+    if (!frame) throw new Error(`[${name}] the game frame never appeared`);
+    await frame.getByText('Play as Guest', { exact: false }).first().click();
+    await page.waitForTimeout(1800);
+    await frame.getByText('Play as Guest', { exact: false }).last().click();
+    await page.waitForTimeout(5000);
 
-  /* --- 3. guest login ------------------------------------------------ */
-  const frame = gameFrame();
-  if (!frame) throw new Error('the game frame never appeared');
-  await frame.getByText('Play as Guest', { exact: false }).first().click();
-  await page.waitForTimeout(1800);
-  await frame.getByText('Play as Guest', { exact: false }).last().click();
-  await page.waitForTimeout(5000);
-
-  // Hand the map geometry to the bot: the live bodies are only anchors, so
-  // the bot cannot work out where the walls really are on its own.
-  if (mapInfo && mapInfo.geometry) {
-    await frame.evaluate((geo) => window.WDB.setConfig({ map: geo }), mapInfo.geometry);
-    log('map geometry handed to the bot');
-  }
-
-  /* --- 4. wait for the browser to appear in the roster --------------- */
-  let browserPlayer = null;
-  for (let i = 0; i < 40 && !browserPlayer; i++) {
-    for (const p of room.state.players.values()) {
-      if (p.id !== room.state.myId) { browserPlayer = p; break; }
+    // Hand the map geometry to the bot: the live bodies are only anchors,
+    // so the bot cannot work out where the walls really are on its own.
+    if (mapInfo && mapInfo.geometry) {
+      await frame.evaluate((geo) => window.WDB.setConfig({ map: geo }), mapInfo.geometry);
     }
-    if (!browserPlayer) await page.waitForTimeout(500);
+    // How often the expert takes over from the policy (DAgger). The expert
+    // is asked for a label on every step either way; this only decides who
+    // is allowed to act.
+    //
+    // Every bot also gets its own calibration probe. The bot works out which
+    // disc is "us" by holding a key and watching which disc moves; if two
+    // bots hold the same key they cannot tell their discs apart. The first
+    // bot holds right, the second holds left.
+    const probe = index % 2 === 0
+      ? { calibrationKey: 'right', calibrationSign: 1 }
+      : { calibrationKey: 'left', calibrationSign: -1 };
+    await frame.evaluate((patch) => window.WDB.setConfig(patch), {
+      expertMix: CONFIG.expertMix,
+      epsilon: CONFIG.epsilon,
+      calibrationKey: probe.calibrationKey,
+      calibrationSign: probe.calibrationSign
+    });
+    // Record from the very beginning: the kickoff is the moment the round
+    // starts and the bot learns which half of the map is ours, so it must be
+    // in the trace.
+    await frame.evaluate(() => window.WDB.startRecording());
+    return { browser, page, frame, name };
   }
-  if (!browserPlayer) throw new Error('the browser player never joined the room');
+
+  const players = [];
+  players.push(await joinAs(CONFIG.guestName, 0));
+  for (let i = 0; i < CONFIG.opponent; i++) {
+    players.push(await joinAs(`${CONFIG.guestName} ${i + 2}`, i + 1));
+  }
+  log(`${players.length} bot(s) joined the room`);
+
+  const frame = players[0].frame;
+
+  /* --- 4. wait for the browsers to appear in the roster -------------- */
+  const ourIds = new Set();
+  let browserPlayer = null;
+  for (let i = 0; i < 60 && ourIds.size < players.length; i++) {
+    ourIds.clear();
+    for (const p of room.state.players.values()) {
+      if (p.id === room.state.myId) continue;
+      if (!browserPlayer) browserPlayer = p;
+      ourIds.add(p.id);
+    }
+    if (ourIds.size < players.length) await players[0].page.waitForTimeout(500);
+  }
+  if (!browserPlayer) throw new Error('no browser player joined the room');
   log('browser player joined:', browserPlayer.userName, '#' + browserPlayer.id);
+
+  /* --- 4b. put the bots on opposite teams ------------------------------ */
+  // Without this both bots land in the room's FFA team and play on the same
+  // side of the map, so neither of them ever has to defend anything. The
+  // teams are 2 = red and 3 = blue.
+  if (CONFIG.opponent > 0 && joinOrder.length >= players.length) {
+    try {
+      joinOrder.forEach((id, index) => room.setTeam(id, index === 0 ? 2 : 3));
+      log('teams assigned:', joinOrder.map((id, i) => `#${id} -> ${i === 0 ? 'red' : 'blue'}`).join(', '));
+      await players[0].page.waitForTimeout(1000);
+    } catch (err) {
+      log('could not assign the teams:', err.message);
+    }
+  }
+
+  // Now that the roster is known, tell every bot which player id the lobby
+  // knows it by. If the physics body carries the same id, the bot does not
+  // have to guess which disc is "us" at all.
+  for (let i = 0; i < players.length; i++) {
+    const lobbyId = joinOrder[i];
+    if (lobbyId === undefined) continue;
+    await players[i].frame.evaluate((id) => window.WDB.setConfig({ lobbyId: id }), lobbyId);
+    log(`[${players[i].name}] lobby id ${lobbyId}`);
+  }
 
   /* --- 5. hand the host to the browser and start the match ----------- */
   if (!CONFIG.roomUrl) {
@@ -228,7 +305,7 @@ async function main() {
     try {
       room.giveHost(browserPlayer.id);
       log('host handed to the browser client');
-      await page.waitForTimeout(2000);
+      await players[0].page.waitForTimeout(2000);
     } catch (err) {
       log('could not hand over host:', err.message);
     }
@@ -242,46 +319,62 @@ async function main() {
   });
   log(startClicked ? 'clicked Start' : 'no Start button found (host starts the match)');
 
-  /* --- 6. play ------------------------------------------------------- */
-  const tracePath = path.join(CONFIG.outDir, 'trace.jsonl');
-  // 'w', not 'a': two sessions in one file would interleave their
-  // timestamps and poison the training set.
-  const traceStream = fs.createWriteStream(tracePath, { flags: 'w' });
-  traceStream.write(JSON.stringify({
-    type: 'meta',
-    tool: 'wdb-bot',
-    startedAt: new Date().toISOString(),
-    room: room.shareLink,
-    map: mapInfo ? mapInfo.name : null,
-    minutes: CONFIG.minutes
-  }) + '\n');
-
-  if (fs.existsSync(CONFIG.policyFile)) {
-    const doc = JSON.parse(fs.readFileSync(CONFIG.policyFile, 'utf8'));
-    await frame.evaluate((d) => window.WDB.setPolicy(d), doc);
-    log('policy loaded:', CONFIG.policyFile);
-  } else {
-    log('no trained policy yet — the expert plays (and teaches)');
+  // Ready up, so the match can actually begin.
+  for (const player of players) {
+    await player.frame.evaluate(() => {
+      const btn = document.getElementById('newbonklobby_readybutton');
+      if (btn) btn.click();
+    }).catch(() => {});
   }
 
-  await frame.evaluate(() => window.WDB.startRecording());
+  /* --- 6. play ------------------------------------------------------- */
+  // Every bot writes its own trace file. The round ids restart with every
+  // session, so two sessions must never share a file.
+  const traces = players.map((player, i) => {
+    const file = path.join(CONFIG.outDir, i === 0 ? 'trace.jsonl' : `trace-${i + 1}.jsonl`);
+    // 'w', not 'a': two sessions in one file would interleave their
+    // timestamps and poison the training set.
+    const stream = fs.createWriteStream(file, { flags: 'w' });
+    stream.write(JSON.stringify({
+      type: 'meta',
+      tool: 'wdb-bot',
+      startedAt: new Date().toISOString(),
+      room: room.shareLink,
+      map: mapInfo ? mapInfo.name : null,
+      minutes: CONFIG.minutes,
+      bot: player.name
+    }) + '\n');
+    return { player, stream, file };
+  });
+
+  for (const { player, stream, file } of traces) {
+    if (fs.existsSync(CONFIG.policyFile)) {
+      const doc = JSON.parse(fs.readFileSync(CONFIG.policyFile, 'utf8'));
+      await player.frame.evaluate((d) => window.WDB.setPolicy(d), doc);
+      log(`[${player.name}] policy loaded: ${CONFIG.policyFile}`);
+    } else {
+      log(`[${player.name}] no trained policy yet — the expert plays (and teaches)`);
+    }
+  }
 
   const deadline = Date.now() + CONFIG.minutes * 60 * 1000;
   let lastTrace = 0;
   let summary = null;
 
   while (Date.now() < deadline) {
-    await page.waitForTimeout(1000);
+    await players[0].page.waitForTimeout(1000);
     try {
-      const status = await frame.evaluate(() => window.WDB.status());
+      const status = await players[0].frame.evaluate(() => window.WDB.status());
       if (status && status.physicsTick && Date.now() - lastTrace > CONFIG.traceEveryMs) {
         lastTrace = Date.now();
-        const lines = await frame.evaluate(() => window.WDB.drainTrace());
-        for (const line of lines) traceStream.write(line + '\n');
+        for (const { player, stream } of traces) {
+          const lines = await player.frame.evaluate(() => window.WDB.drainTrace());
+          for (const line of lines) stream.write(line + '\n');
+        }
         if (status.self && status.ball) {
           log(`t=${status.physicsTick} self=(${status.self.x.toFixed(1)},${status.self.y.toFixed(1)}) ` +
-              `ball=(${status.ball.x.toFixed(1)},${status.ball.y.toFixed(1)}) src=${status.source} ` +
-              `why="${status.decision?.why || ''}" errors=${status.errors}`);
+              `disc=${status.self.id} lobby=${status.lobbyId} ball=(${status.ball.x.toFixed(1)},${status.ball.y.toFixed(1)}) ` +
+              `src=${status.source} why="${status.decision?.why || ''}" errors=${status.errors}`);
         }
       }
       summary = status;
@@ -290,9 +383,9 @@ async function main() {
     }
   }
 
-  traceStream.end();
+  for (const { stream } of traces) stream.end();
   try {
-    await frame.evaluate(() => window.WDB.releaseKeys());
+    await players[0].frame.evaluate(() => window.WDB.releaseKeys());
   } catch (err) { /* the page may be gone */ }
 
   const report = {
@@ -301,13 +394,16 @@ async function main() {
     minutes: CONFIG.minutes,
     room: room.shareLink,
     map: mapInfo ? { name: mapInfo.name, author: mapInfo.author, dbid: mapInfo.dbid } : null,
+    bots: traces.length,
     status: summary
   };
   fs.writeFileSync(path.join(CONFIG.outDir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
-  log('trace written to', tracePath);
+  for (const { file } of traces) log('trace written to', file);
   log('report written to', path.join(CONFIG.outDir, 'report.json'));
 
-  await browser.close().catch(() => {});
+  for (const player of players) {
+    await player.browser.close().catch(() => {});
+  }
   try { room.disconnect(); } catch (err) { /* ignore */ }
   // bonk.io keeps sockets alive; make sure the runner terminates.
   process.exit(0);
