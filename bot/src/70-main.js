@@ -63,11 +63,12 @@
     var stateObj = null;
 
     if (!self) {
-      // We do not know which disc is ours yet: nudge right and watch which
-      // disc accelerates. The game only applies thrust to our own player.
+      // We do not know which disc is ours yet: hold our calibration key and
+      // watch which disc moves the way we expect. The game only applies
+      // thrust to our own player.
       // calibrate() records the baseline *before* the key goes down.
       WDB.phys.calibrate();
-      WDB.input.apply(new Set(['right']));
+      WDB.input.apply(new Set([WDB.CFG.calibrationKey || 'right']));
       WDB.input.refresh(now());
       state.calibrating = true;
       state.tick++;
@@ -75,13 +76,24 @@
     }
     state.calibrating = false;
 
-    stateObj = WDB.perception.buildState(self, phys.ball, phys.discs, phys.arena, phys.joints);
+    stateObj = WDB.perception.buildState(self, phys.ball, phys.discs, phys.arena, phys.joints,
+                                         WDB.phys.round().side);
     if (!stateObj) return;
     state.lastState = stateObj;
 
     var keys = new Set();
     var source = 'expert';
     var why = '';
+
+    // The expert is asked for its answer on *every* recorded step, even when
+    // the policy drives. That answer is the label the policy is trained
+    // towards (DAgger): it turns the trace into "the states the policy
+    // visited, and what the teacher would have done there" instead of
+    // "what the policy did", which could only ever teach it to repeat itself.
+    var expert = null;
+    if (WDB.recorder.stats().enabled) {
+      expert = WDB.expert.decide(stateObj);
+    }
 
     if (CFG.policyEnabled && WDB.policy.state.loaded) {
       var pick = WDB.policy.choose(stateObj.features, CFG.epsilon);
@@ -90,11 +102,18 @@
         keys = new Set(keys);
         source = 'policy';
         why = 'policy:' + pick.index;
+        // Sometimes the expert takes over, so the states we visit stay
+        // inside the distribution the expert was written for.
+        if (expert && CFG.expertMix && Math.random() < CFG.expertMix) {
+          keys = new Set(expert.keys);
+          why = expert.why;
+          source = 'expert';
+        }
       }
     }
 
     if (!keys.size && source === 'expert') {
-      var decision = WDB.expert.decide(stateObj);
+      var decision = expert || WDB.expert.decide(stateObj);
       keys = decision.keys;
       why = decision.why;
     }
@@ -102,8 +121,17 @@
     WDB.input.apply(keys);
     WDB.input.refresh(now());
 
-    WDB.recorder.round = WDB.phys.round().id;
-    if (CFG.logTrace) WDB.recorder.record(stateObj, WDB.util.namesToMask(Array.from(keys)), source, why);
+    WDB.recorder.setRound(WDB.phys.round().id);
+    if (CFG.logTrace) {
+      WDB.recorder.record(
+        stateObj,
+        WDB.util.namesToMask(Array.from(keys)),
+        source,
+        why,
+        expert ? WDB.util.namesToMask(Array.from(expert.keys)) : null,
+        expert ? expert.why : null
+      );
+    }
     state.lastDecision = { keys: Array.from(keys), why: why, source: source };
     state.source = source;
     state.tick++;
@@ -130,6 +158,8 @@
       tick: state.tick,
       physicsTick: phys.tick,
       self: phys.self ? { id: phys.self.id, x: phys.self.x, y: phys.self.y, vx: phys.self.vx, vy: phys.self.vy } : null,
+      selfId: phys.selfId,
+      lobbyId: CFG.lobbyId,
       ball: phys.ball ? { id: phys.ball.id, x: phys.ball.x, y: phys.ball.y, vx: phys.ball.vx, vy: phys.ball.vy } : null,
       arena: phys.arena,
       discs: phys.discs.length,
