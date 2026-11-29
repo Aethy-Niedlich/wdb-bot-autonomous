@@ -201,19 +201,24 @@
       return { keys: keys, why: why };
     }
 
-    /* 3c. Too far away: walk to the predicted landing spot. */
-    why = 'chase the ball';
-    approach(keys, state, target.x, state.floorY - 0.8);
-
-    /* 5. If the ball is loose on our side and the opponent is closing in,
-     *    stay between the ball and our own goal. */
+    /* 3c. The ball is loose on our side and an opponent is closing in:
+     *     stand between the ball and the net we defend.
+     *
+     *     ownGoalX is the net we defend; state.goal is the one we attack.
+     *     This replaces the chase: covering is worth more than chasing, and
+     *     mixing the two would press both directions at once. */
     if (state.enemy && state.enemy.sameSide && toMe < 10) {
-      var betweenX = (ball.x + state.goal.x) / 2;
+      var betweenX = (ball.x + state.ownGoalX) / 2;
       if (Math.abs(betweenX - me.x) > 1.5) {
-        approach(keys, state, betweenX, me.y);
         why = 'cover our goal';
+        approach(keys, state, betweenX, me.y);
+        return { keys: keys, why: why };
       }
     }
+
+    /* 3d. Too far away: walk to the predicted landing spot. */
+    why = 'chase the ball';
+    approach(keys, state, target.x, state.floorY - 0.8);
     return { keys: keys, why: why };
   }
 
