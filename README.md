@@ -59,10 +59,23 @@ bonk.io page
 | **expert** (`bot/src/30-expert.js`) | rules: intercept the ball, dodge it, grab it, carry it to the enemy's net | plays out of the box and produces the training data |
 | **policy** (`bot/src/40-policy.js`) | a small MLP (16 → 64 → 64 → 27) that imitates the expert | takes over once `models/policy.json` exists |
 
-**5. The learning loop.** Every decision is written to an NDJSON trace
-(features + the control mask that was applied). `train/train_bc.py` clones the
-expert's behaviour from those traces, and the resulting `models/policy.json` is
-committed back to the repository — where the next scheduled run picks it up.
+**5. The learning loop.** Every decision is written to an NDJSON trace. Each
+row carries the feature vector, the control mask that was **applied** (`a`)
+and the control mask the **expert** would have applied in the same state
+(`x`). The second one is what makes the loop work: it turns the trace into
+"the states the policy visited, and what the teacher would have done there",
+so the policy can be trained on its own mistakes instead of on its own
+habits.
+
+`train/train_bc.py` then clones that behaviour, keeping only the rounds that
+were **won** (`--result`), and exports the weights to `models/policy.json`,
+which is committed back to the repository — where the next scheduled run
+picks it up. This is outcome-filtered [DAgger](https://arxiv.org/abs/1011.0686):
+play, label, keep what worked, repeat.
+
+Two bots join the same room for this. With a single player the round is
+never really played — the ball just sits at the kickoff spot — so no goals
+and no outcomes would ever be recorded.
 
 ---
 
@@ -123,6 +136,27 @@ pip install numpy
 python3 train/train_bc.py --data runs/latest/trace.jsonl --out models/policy.json
 ```
 
+That clones the expert. For the **DAgger** step — training on the states the
+policy visited, labelled by the expert, and keeping only the rounds that
+were won — use:
+
+```bash
+python3 train/train_bc.py \
+  --data data/traces \
+  --out models/policy.json \
+  --source teacher \      # only the rows the expert labelled
+  --result auto \         # prefer the won rounds, fall back to all of them
+  --epochs 120
+```
+
+| flag | meaning |
+|---|---|
+| `--source expert` | the teacher's label, plus the legacy expert demonstrations |
+| `--source teacher` | only the rows that carry an explicit teacher label (`x`) |
+| `--source policy` | the policy's own action — self-imitation, rarely useful |
+| `--result win` | only the rounds that were won |
+| `--result auto` | prefer the won rounds, fall back to every round |
+
 The trainer prints the action histogram, the training accuracy and a
 per-action breakdown; it refuses to write a policy from fewer than 200
 samples so that a broken run cannot overwrite a good model with noise.
@@ -157,6 +191,8 @@ train/
 models/policy.json      the learned policy (committed)
 maps/wdb.json           the WeiRd DeAth BalL map (see maps/README.md)
 test/bot.test.mjs       unit tests (node --test)
+test/dataset.test.mjs   the trainer and the outcome filter
+probe/                  small scripts that check a fact against the live game
 docs/                   architecture, protocol notes, deployment options
 ```
 
@@ -183,10 +219,27 @@ WDB.calibrate()         // force a re-identification of our own disc
 ## How the bot knows which player it is
 
 The game never tells the client which physics body belongs to it. The bot
-finds out: it holds **right** for eight ticks and watches which disc
-accelerates — the game only applies thrust to the player whose input it
-received, so that disc is us. The identification is re-done whenever the round
-resets and the slots are renumbered.
+finds out: it holds a key for eight ticks and watches which disc moves the
+way it should — the game only applies thrust to the player whose input it
+received, so that disc is us. The identification is re-done whenever the
+round resets and the slots are renumbered.
+
+With two bots in the same room this needs one more thing: the bots must not
+use the *same* key, or each of them sees the other one's disc move too and
+cannot tell which is which. So every bot is given its own probe — the first
+holds **right**, the second holds **left** — and the runner passes it to the
+bot when it starts.
+
+The bot also learns **which half of the map is ours** from the kickoff, when
+everybody is still on their own half. The team id is stable, so the side
+never changes during a round. (Deriving it from our own position instead
+would flip the whole mirrored frame every time the disc crossed the middle,
+and the bot would walk towards the wrong net.)
+
+Two bots also need to be on **opposite teams**: the runner switches the
+room's teams on and hands out red and blue. Without that both bots land in
+the room's free-for-all team, play on the same side of the map and never
+have to defend anything.
 
 ---
 
@@ -200,23 +253,25 @@ resets and the slots are renumbered.
   for the first four or five seconds while already holding the right keys.
 * **One opponent.** A room with two bot instances gives a real 1v1; with one
   instance the opponent is a human or nobody.
-* **Rounds are tracked, so the data can be filtered by outcome.** The bot
-notices when the ball goes past a wall (a goal), when its own disc
-disappears (the ball got it) and when the round resets. Every finished
-round is written to the trace as a separate record, and the trainer can
-train only on the rounds that were won:
+* **The self-play loop is wired up now.** The bot notices when the ball goes
+  past a wall (a goal), when its own disc disappears (the ball got it) and
+  when the round resets. Every finished round is written to the trace as a
+  separate record, and the trainer can train only on the rounds that were
+  won:
 
 ```bash
-python3 train/train_bc.py --data data/traces --result win --out models/policy.json
+python3 train/train_bc.py --data data/traces --source teacher --result win --out models/policy.json
 ```
 
-Without that filter the bot only ever imitates itself, which locks in
-whatever it already does — including its mistakes.
+Every recorded row also carries the **teacher's** answer to the state the
+policy visited, so the policy is trained on its own mistakes instead of on
+its own habits. Without that label the bot would only ever imitate itself,
+which locks in whatever it already does — including its mistakes.
 
 **The learned policy is only as good as the traces.** The first policy is
   an imitation of the expert, so it inherits the expert's limits. The
-  pipeline supports filtering policy traces and training on them, but the
-  self-play loop is not wired up yet.
+  DAgger loop improves on it only as fast as the bot wins rounds, and a bot
+  that never scores produces no better data than the expert gave it.
 * **bonk.io is a game about other people.** The bot plays in rooms it creates
   (hidden) or rooms you point it at. Keep it out of public matchmaking
   unless you are comfortable with that — see *Etiquette* below.
