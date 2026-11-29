@@ -76,9 +76,24 @@ def load_dataset(
 
     `source` may be a single name, a list of names, or None for "everything".
     The default is both the expert demonstrations *and* the policy's own
-    recordings: once a policy exists the bot plays with it, so most of the
-    collected data is policy data and filtering it out would leave nothing
-    to train on.
+    recordings.
+
+    The two sources are kept apart, because they carry different labels:
+
+      * **expert** — the rule-based teacher. The label is the action the
+        teacher would take (`x` in the trace). When the teacher was the one
+        driving, the trace has no `x` and the applied action is the label.
+      * **teacher** — only the rows that carry an explicit teacher label
+        (`x`). This is the strict DAgger set: the states the policy visited,
+        labelled by the teacher. Legacy traces without `x` are left out.
+      * **policy** — the student imitating itself. The label is the action
+        the policy applied (`a`).
+
+    A trace written by a policy that was being taught carries both: it has an
+    `x` (the teacher's answer) and an `a` (what the policy did). Such a row
+    belongs to the *expert* set only — the teacher's answer is the label we
+    want to learn, and counting the policy's own action as well would put two
+    different labels on the same state.
 
     `result` filters by how the round ended ("win", "loss", "unknown"), which
     is what makes outcome-filtered self-improvement possible: training only
@@ -94,6 +109,9 @@ def load_dataset(
         wanted = {source} if source != "any" else None
     else:
         wanted = set(source)
+        # 'any' can also arrive inside a list ("expert,any").
+        if "any" in wanted:
+            wanted = None
 
     if result is None:
         wanted_results = None
@@ -106,6 +124,7 @@ def load_dataset(
     actions: list[int] = []
 
     for path in paths:
+        path = Path(path)
         if not path.is_file():
             continue
         records = list(iter_records([path]))
@@ -120,8 +139,29 @@ def load_dataset(
         for rec in records:
             if rec.get("type") in ("meta", "round"):
                 continue
-            if wanted is not None and rec.get("src") not in wanted:
-                continue
+
+            # Which label does this row belong to?
+            teacher = rec.get("x")
+            has_teacher_label = teacher is not None
+            if teacher is None:
+                # No teacher label: the row is either the teacher's own
+                # demonstration or the policy imitating itself.
+                teacher = rec.get("a")
+                label_source = "expert" if rec.get("src") == "expert" else "policy"
+            else:
+                label_source = "expert"
+
+            if wanted is not None:
+                # A row with a teacher label belongs to the 'expert' set and
+                # to the stricter 'teacher' set; a row without one only
+                # belongs to the set its own behaviour came from.
+                belongs = False
+                if label_source == "expert":
+                    belongs = ("expert" in wanted) or (has_teacher_label and "teacher" in wanted)
+                else:
+                    belongs = "policy" in wanted
+                if not belongs:
+                    continue
             if wanted_results is not None:
                 outcome = round_results.get(rec.get("r"))
                 if outcome not in wanted_results:
@@ -133,7 +173,7 @@ def load_dataset(
             if not np.all(np.isfinite(vector)):
                 continue
             features.append(vector)
-            actions.append(normalise_mask(rec.get("a", 0)))
+            actions.append(normalise_mask(teacher))
 
     if not features:
         return np.zeros((0, min_obs), dtype=np.float32), np.zeros((0,), dtype=np.int64)
