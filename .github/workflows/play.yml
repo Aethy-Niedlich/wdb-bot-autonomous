@@ -10,7 +10,7 @@ on:
       minutes:
         description: 'How long to play (minutes)'
         required: false
-        default: '10'
+        default: '4'
 
 permissions:
   contents: write
