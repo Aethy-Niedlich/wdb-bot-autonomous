@@ -1,0 +1,124 @@
+{
+  "startedAt": "2026-12-03T14:25:14.374Z",
+  "finishedAt": "2026-12-03T14:35:14.374Z",
+  "minutes": 10,
+  "room": "https://bonk.io/160467jppvq",
+  "map": {
+    "name": "WeiRd DeAth BalL",
+    "author": "jin0412",
+    "dbid": 80622
+  },
+  "bots": 2,
+  "status": {
+    "installed": true,
+    "enabled": true,
+    "tick": 18944,
+    "physicsTick": 1095,
+    "self": null,
+    "selfId": null,
+    "lobbyId": 1,
+    "ball": {
+      "id": 4,
+      "x": 15.16404131294792,
+      "y": 38.54314666648678,
+      "vx": -4.593394432632065,
+      "vy": 0.000281013235533081
+    },
+    "arena": {
+      "minX": -27.916666666666668,
+      "maxX": 88.75,
+      "minY": 0,
+      "maxY": 20.833333333333332,
+      "floorY": 35.067500491534666,
+      "ceilingY": 0,
+      "goalLeft": -27.916666666666668,
+      "goalRight": 88.75,
+      "wallLeft": -15.833333333333334,
+      "wallRight": 76.66666666666667,
+      "midX": 30.416666666666664,
+      "anchors": [
+        {
+          "x": 30.416666666666668,
+          "y": 20.833333333333332
+        },
+        {
+          "x": 30.416666666666668,
+          "y": 4.166666666666667
+        },
+        {
+          "x": 30.416666666666668,
+          "y": 20.833333333333332
+        },
+        {
+          "x": 88.75,
+          "y": 20.833333333333332
+        },
+        {
+          "x": -27.916666666666668,
+          "y": 20.833333333333332
+        },
+        {
+          "x": -15.833333333333334,
+          "y": 9.416666666666666
+        },
+        {
+          "x": 76.66666666666667,
+          "y": 9.416666666666666
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ]
+    },
+    "discs": 1,
+    "joints": [
+      {
+        "type": 3,
+        "aId": 2,
+        "bId": 6,
+        "length": 1.2887956627165877
+      },
+      {
+        "type": 2,
+        "aId": 6,
+        "bId": -1,
+        "length": 0
+      }
+    ],
+    "source": "policy",
+    "decision": {
+      "keys": [
+        "grapple"
+      ],
+      "why": "policy:2",
+      "source": "policy"
+    },
+    "lastRound": {
+      "id": 4,
+      "result": "unknown",
+      "reason": "timeout"
+    },
+    "round": 5,
+    "calibrating": true,
+    "errors": 0,
+    "lastError": null,
+    "recorder": {
+      "enabled": true,
+      "lines": 1171,
+      "maxLines": 200000,
+      "startedAt": 1796307895370,
+      "round": 5,
+      "rounds": 4,
+      "wins": 0,
+      "losses": 3,
+      "unknown": 1
+    },
+    "policy": {
+      "loaded": true,
+      "steps": 30246,
+      "error": null
+    },
+    "uptimeMs": 634144
+  }
+}
