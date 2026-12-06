@@ -10,10 +10,13 @@ The bot writes one JSON object per decision (see bot/src/60-recorder.js):
 applied.  We keep the pairs produced by a single source (expert *or* policy)
 so that a dataset is never a mixture of two different behaviours.
 
-The action space is the 27 clean combinations of
+The action space is the 36 legal combinations of
     [nothing | left | right] x [nothing | up | down] x [nothing | heavy | grapple]
-which is exactly what the game accepts.  Any mask outside that set (a human
-holding left and right at once, say) is normalised to its closest member.
+plus the nine [heavy + grapple] combinations.  The last nine matter: heavy is
+the super-jump modifier and the super jump needs the grapple as well, so a
+table without heavy+grapple cannot express the strongest move in the game.
+Any mask outside that set (a human holding left and right at once, say) is
+normalised to its closest member.
 """
 from __future__ import annotations
 
@@ -25,12 +28,16 @@ import numpy as np
 
 LEFT, RIGHT, UP, DOWN, HEAVY, GRAPPLE = 1, 2, 4, 8, 16, 32
 
-#: The canonical action table: 27 masks, ordered [h][v][m].
+#: The canonical action table: 36 masks, ordered [h][v][m] then [h][v][both].
 ACTION_TABLE: list[int] = [
     h | v | m
     for h in (0, LEFT, RIGHT)
     for v in (0, UP, DOWN)
     for m in (0, HEAVY, GRAPPLE)
+] + [
+    h | v | HEAVY | GRAPPLE
+    for h in (0, LEFT, RIGHT)
+    for v in (0, UP, DOWN)
 ]
 
 #: Masks that are illegal in the game are folded onto their nearest legal one.
@@ -44,8 +51,7 @@ def normalise_mask(mask: int) -> int:
         mask &= ~LEFT & ~RIGHT
     if mask & UP and mask & DOWN:
         mask &= ~UP & ~DOWN
-    if mask & HEAVY and mask & GRAPPLE:
-        mask &= ~HEAVY
+    # heavy+grapple is *not* collapsed: it is the super jump.
     return _MASK_TO_ACTION.get(mask, _MASK_TO_ACTION[0])
 
 
