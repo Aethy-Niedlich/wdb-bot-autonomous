@@ -63,22 +63,30 @@
 
     /* The goal we attack.
      *
-     * The map has one goal area per team, at the *far* end from that team's
-     * spawn: "red win" sits at blue's end and "blue win" at red's end. A
-     * team scores by pushing the ball into the area named after itself,
-     * which always means the end the other team defends. In other words the
-     * goal is the extreme on the opposite side of the barrier from us.
+     * A team scores by getting the ball into the goal *pocket* at the far
+     * end. The pocket is a wide box; the ball has to touch it, so the line
+     * the ball's centre crosses is the pocket's inner edge plus one ball
+     * radius. The map knows where that is, and the physics module shifts it
+     * into the live world (arena.goalLineLeft / arena.goalLineRight).
      *
-     * The wall anchors (the side walls) sit between the play area and the
-     * goal area, so the ball counts as scored once it is *past* the wall. */
-    // The net we attack (it is at the opponent's end) and the net we defend.
-    var attackGoalX = side === 'left' ? arena.maxX : arena.minX;
-    var ownGoalX = side === 'left' ? arena.minX : arena.maxX;
+     * A team always attacks the pocket on the *other* side of the map from
+     * the half it owns: the team on the left half attacks the right pocket
+     * and vice versa. */
+    var attackGoalX = side === 'left' ? arena.goalLineRight : arena.goalLineLeft;
+    var ownGoalX = side === 'left' ? arena.goalLineLeft : arena.goalLineRight;
+    // Without the map (the origin could not be recovered) fall back to the
+    // outer edges of the arena, which is worse but keeps the bot moving.
+    if (attackGoalX === null || attackGoalX === undefined) {
+      attackGoalX = side === 'left' ? arena.maxX : arena.minX;
+    }
+    if (ownGoalX === null || ownGoalX === undefined) {
+      ownGoalX = side === 'left' ? arena.minX : arena.maxX;
+    }
     var goal = {
       x: attackGoalX,
       y: floorY,
-      // where the ball has to get to: just behind the wall we are attacking
-      lineX: side === 'left' ? arena.wallRight : arena.wallLeft
+      // where the ball has to get to: the line that scores
+      lineX: attackGoalX
     };
 
     var opponents = [];
