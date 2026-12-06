@@ -26,17 +26,17 @@ test('the committed policy loads and evaluates', { skip: !fs.existsSync(policyPa
   const doc = JSON.parse(fs.readFileSync(policyPath, 'utf8'));
   assert.equal(WDB.policy.load(doc), true, WDB.policy.state.error);
   assert.equal(WDB.policy.state.obsSize, 16);
-  assert.equal(WDB.policy.state.actions.length, 27);
+  assert.equal(WDB.policy.state.actions.length, 36, 'the policy must use the full action table');
 
   const features = new Float32Array(16);
   features[0] = 0.4;
   features[3] = -0.2;
   const scores = WDB.policy.forward(features);
-  assert.equal(scores.length, 27);
+  assert.equal(scores.length, 36);
   for (const value of scores) assert.ok(Number.isFinite(value));
 
   const pick = WDB.policy.choose(features, 0);
-  assert.ok(pick.index >= 0 && pick.index < 27);
+  assert.ok(pick.index >= 0 && pick.index < 36);
   assert.equal(pick.mask, doc.actions[pick.index]);
 });
 
