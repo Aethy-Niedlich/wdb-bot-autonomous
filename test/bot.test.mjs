@@ -168,7 +168,8 @@ test('the expert grabs from the air once the ball is nearer than the floor', () 
 const WDB_ARENA = {
   // live metres: goal areas at the extremes, side walls just inside them
   minX: -27.92, maxX: 88.75,
-  wallLeft: -15.83, wallRight: 76.67,
+  wallLeft: 0.83, wallRight: 60.0,
+  goalLineLeft: -22.71, goalLineRight: 83.54,
   minY: 4.17, maxY: 39.58, floorY: 39.58
 };
 
@@ -182,9 +183,9 @@ test('the goal is the end the other team defends', () => {
     WDB_ARENA, []
   );
   assert.equal(left.side, 'left');
-  assert.equal(left.goal.x, WDB_ARENA.maxX, 'a left side player attacks the right hand goal');
-  assert.equal(left.goal.lineX, WDB_ARENA.wallRight);
-  assert.equal(left.ownGoalX, WDB_ARENA.minX, 'the net we defend is on our own side');
+  assert.equal(left.goal.x, WDB_ARENA.goalLineRight, 'a left side player attacks the right hand goal');
+  assert.equal(left.goal.lineX, WDB_ARENA.goalLineRight);
+  assert.equal(left.ownGoalX, WDB_ARENA.goalLineLeft, 'the net we defend is on our own side');
 
   // And the other way round.
   const right = WDB.perception.buildState(
@@ -194,8 +195,8 @@ test('the goal is the end the other team defends', () => {
     WDB_ARENA, []
   );
   assert.equal(right.side, 'right');
-  assert.equal(right.goal.x, WDB_ARENA.minX, 'a right side player attacks the left hand goal');
-  assert.equal(right.goal.lineX, WDB_ARENA.wallLeft);
+  assert.equal(right.goal.x, WDB_ARENA.goalLineLeft, 'a right side player attacks the left hand goal');
+  assert.equal(right.goal.lineX, WDB_ARENA.goalLineLeft);
 });
 
 test('the expert walks towards the enemy goal while carrying the ball', () => {
@@ -245,7 +246,7 @@ test('the expert defends the net it is responsible for', () => {
     WDB_ARENA, []
   );
   assert.equal(state.side, 'left');
-  assert.equal(state.ownGoalX, WDB_ARENA.minX);
+  assert.equal(state.ownGoalX, WDB_ARENA.goalLineLeft);
   const decision = WDB.expert.decide(state);
   assert.equal(decision.why, 'cover our goal', 'the cover branch should be taken');
   // "cover our goal" means moving towards the net WE defend, i.e. to the left.
@@ -320,7 +321,8 @@ test('a policy with the wrong weight size is rejected', () => {
 test('the round tracker closes a round and reports the outcome', () => {
   // Drive the tracker directly: it only needs the ball and the arena.
   const arena = {
-    minX: -27.92, maxX: 88.75, wallLeft: -15.83, wallRight: 76.67,
+    minX: -27.92, maxX: 88.75, wallLeft: 0.83, wallRight: 60.0,
+    goalLineLeft: -22.71, goalLineRight: 83.54,
     minY: 4.17, maxY: 39.58, floorY: 39.58
   };
   const mid = (arena.minX + arena.maxX) / 2;
@@ -330,9 +332,9 @@ test('the round tracker closes a round and reports the outcome', () => {
   // A fresh round: the ball leaves the kickoff spot.
   WDB.phys.observe(self, at(mid - 20, 5), arena);
 
-  // The ball is pushed past the wall we are attacking -> we score.
-  WDB.phys.observe(self, at(arena.wallRight + 1), arena);
-  WDB.phys.observe(self, at(arena.wallRight + 2), arena);
+  // The ball is pushed past the goal line we are attacking -> we score.
+  WDB.phys.observe(self, at(arena.goalLineRight + 1), arena);
+  WDB.phys.observe(self, at(arena.goalLineRight + 2), arena);
 
   // The ball goes back to the middle: the round ends.
   let finished = null;
@@ -346,7 +348,7 @@ test('the round tracker closes a round and reports the outcome', () => {
 
   // A round where the ball goes past our own wall is a loss.
   WDB.phys.observe(self, at(mid - 20, -5), arena);
-  WDB.phys.observe(self, at(arena.wallLeft - 1), arena);
+  WDB.phys.observe(self, at(arena.goalLineLeft - 1), arena);
   finished = null;
   for (let i = 0; i < 8 && !finished; i++) {
     WDB.phys.observe(self, at(mid), arena);
@@ -359,7 +361,8 @@ test('the round tracker closes a round and reports the outcome', () => {
 
 test('a round that ends without a goal is unknown', () => {
   const arena = {
-    minX: -27.92, maxX: 88.75, wallLeft: -15.83, wallRight: 76.67,
+    minX: -27.92, maxX: 88.75, wallLeft: 0.83, wallRight: 60.0,
+    goalLineLeft: -22.71, goalLineRight: 83.54,
     minY: 4.17, maxY: 39.58, floorY: 39.58
   };
   const mid = (arena.minX + arena.maxX) / 2;
@@ -421,7 +424,8 @@ test('a row without a teacher label stays compatible with older traces', () => {
 
 test('the side does not flip when our disc crosses the middle', () => {
   const arena = {
-    minX: -27.92, maxX: 88.75, wallLeft: -15.83, wallRight: 76.67,
+    minX: -27.92, maxX: 88.75, wallLeft: 0.83, wallRight: 60.0,
+    goalLineLeft: -22.71, goalLineRight: 83.54,
     minY: 4.17, maxY: 39.58, floorY: 39.58
   };
   const mid = (arena.minX + arena.maxX) / 2;
@@ -442,12 +446,13 @@ test('the side does not flip when our disc crosses the middle', () => {
 
   // And the goal we attack is still the far one.
   const state = WDB.perception.buildState(moved, at(mid), [moved], arena, [], 'left');
-  assert.equal(state.goal.x, arena.maxX, 'a left side player still attacks the right hand goal');
+  assert.equal(state.goal.x, arena.goalLineRight, 'a left side player still attacks the right hand goal');
 });
 
 test('the team id decides the side once it is known', () => {
   const arena = {
-    minX: -27.92, maxX: 88.75, wallLeft: -15.83, wallRight: 76.67,
+    minX: -27.92, maxX: 88.75, wallLeft: 0.83, wallRight: 60.0,
+    goalLineLeft: -22.71, goalLineRight: 83.54,
     minY: 4.17, maxY: 39.58, floorY: 39.58
   };
   const mid = (arena.minX + arena.maxX) / 2;
@@ -462,7 +467,7 @@ test('the team id decides the side once it is known', () => {
 
   // The ball reaching the wall we attack is now a goal for us. We are on the
   // right, so we attack the left hand goal.
-  WDB.phys.observe(self, at(arena.wallLeft - 1), arena);
+  WDB.phys.observe(self, at(arena.goalLineLeft - 1), arena);
   let finished = null;
   for (let i = 0; i < 8 && !finished; i++) {
     WDB.phys.observe(self, at(mid), arena);
@@ -494,7 +499,8 @@ test('the team id decides the side once it is known', () => {
 
 test('a goal against us is recognised from either side', () => {
   const arena = {
-    minX: -27.92, maxX: 88.75, wallLeft: -15.83, wallRight: 76.67,
+    minX: -27.92, maxX: 88.75, wallLeft: 0.83, wallRight: 60.0,
+    goalLineLeft: -22.71, goalLineRight: 83.54,
     minY: 4.17, maxY: 39.58, floorY: 39.58
   };
   const mid = (arena.minX + arena.maxX) / 2;
@@ -505,7 +511,7 @@ test('a goal against us is recognised from either side', () => {
   const self = { id: 0, x: 45, y: 38.58, vx: 0, vy: 0, r: 1, team: 2 };
   const rival = { id: 1, x: 22, y: 38.58, vx: 0, vy: 0, r: 1, team: 3 };
   WDB.phys.observe(self, at(mid + 20, 5), arena, [self, rival]);
-  WDB.phys.observe(self, at(arena.wallRight + 1), arena);
+  WDB.phys.observe(self, at(arena.goalLineRight + 1), arena);
 
   let finished = null;
   for (let i = 0; i < 8 && !finished; i++) {
@@ -615,4 +621,36 @@ test('the team we play for survives a respawn', () => {
   assert.equal(WDB.phys.state.selfId, 18, 'the new body of our team is us');
 
   WDB.phys.resetRounds();
+});
+
+test('the round tracker wins when the opponent is wiped out', () => {
+  // A point is scored when one team is wiped out. The ball can do that by
+  // touching a disc or by reaching the goal pocket, so the opponent's disc
+  // disappearing is the win signal — not the ball's position.
+  const arena = {
+    minX: -27.92, maxX: 88.75, wallLeft: 0.83, wallRight: 60.0,
+    goalLineLeft: -22.71, goalLineRight: 83.54,
+    minY: 4.17, maxY: 39.58, floorY: 39.58
+  };
+  const mid = (arena.minX + arena.maxX) / 2;
+  const at = (x, vx = 0) => ({ id: 4, x, y: 37.05, vx, vy: 0, r: 1.042 });
+
+  WDB.phys.resetRounds();
+  const self = { id: 0, x: 22, y: 38.58, vx: 0, vy: 0, r: 1, team: 3 };
+  const rival = { id: 1, x: 45, y: 38.58, vx: 0, vy: 0, r: 1, team: 2 };
+
+  // The round starts when the ball leaves the kickoff spot.
+  WDB.phys.observe(self, at(mid - 20, 5), arena, [self, rival]);
+
+  // The rival's disc is gone: the round is ours.
+  WDB.phys.observe(self, at(mid - 10, 5), arena, [self]);
+
+  let finished = null;
+  for (let i = 0; i < 8 && !finished; i++) {
+    WDB.phys.observe(self, at(mid), arena, [self]);
+    finished = WDB.phys.consumeRound();
+  }
+  assert.ok(finished, 'the round should have been closed');
+  assert.equal(finished.result, 'win');
+  assert.equal(finished.reason, 'kill');
 });
