@@ -105,6 +105,14 @@ report as artefacts and commits the trace into `data/traces/`. `train.yml`
 retrains the policy from everything in `data/traces/` and commits
 `models/policy.json`. `ci.yml` runs the unit tests on every push.
 
+> **Re-copy the workflow files after every change to them.** The App that
+> pushes this repository cannot write into `.github/workflows/`, so the
+> copies in `workflows/` are the ones that matter — the ones GitHub runs are
+> the ones *you* installed. The current versions make the play workflow put
+> **two bots** in the room (one bot alone never gets a round played, so no
+> goals and no outcomes would be recorded) and make the training workflow
+> train on the **teacher labels** of the **won** rounds.
+
 Optional repository secrets:
 
 | secret | why |
@@ -188,13 +196,69 @@ runner/
 train/
   dataset.py            traces → (features, actions)
   train_bc.py           behaviour cloning → models/policy.json
+  eval.py               what a policy actually does (counters, not accuracy)
 models/policy.json      the learned policy (committed)
 maps/wdb.json           the WeiRd DeAth BalL map (see maps/README.md)
+sim/
+  fetch_engine.mjs      puts bonk.io's client files in sim/vendor/ (git-ignored)
+  engine.mjs            a headless arena: the real physics, in Node
+  evaluate.mjs          plays matches and counts the mechanics
+  measure.mjs           measures the physics → measured-physics.json
+  measured-physics.json the numbers the bot is built on
+  README.md             how the simulator works and what it is not
 test/bot.test.mjs       unit tests (node --test)
+test/geometry.test.mjs  the arena is read out of the map, not guessed
+test/actions.test.mjs   the 36-mask action table
 test/dataset.test.mjs   the trainer and the outcome filter
 probe/                  small scripts that check a fact against the live game
 docs/                   architecture, protocol notes, deployment options
 ```
+
+---
+
+## The simulator, and why a win rate is not evidence
+
+A live room is a bad place to learn: one round takes tens of seconds, the
+game sometimes stalls, and the only feedback is a win or a loss. So the
+project now runs **bonk.io's own physics headless** (see `sim/README.md`),
+and a policy can be played against opponents thousands of times in seconds.
+
+The simulator builds a frame into exactly the state object the live bot
+builds, so the policy that is measured is the policy that plays. The
+catch is that a win rate on its own has lied repeatedly here — a bot that
+never moves wins every round that times out, and a bot that scores one goal
+in three hundred frames looks the same as a bot that never scores.
+
+So every evaluation reports the counters *next to* the rate:
+
+```bash
+node sim/fetch_engine.mjs                                  # once
+node sim/evaluate.mjs --policy models/policy.json --opponent expert --matches 5
+```
+
+```
+mechanic counters (the evidence behind the rate)
+  goals for / against            40 / 0
+  frames holding the ball        0
+  frames near the ball           0
+  frames our disc was dead       0
+  frames doing nothing at all    280
+  closest the ball got (m short) 53.1
+
+what the bot actually pressed
+  mask 33  left+grapple       5280  58.7%
+  mask 34  right+grapple      1600  17.8%
+```
+
+Read that carefully: the policy wins every match and **never touches the
+ball**. It holds "left and grapple" for 59% of the match and wins because
+the opponent walks into the ball. The win rate is 100% and it means nothing.
+That is the whole reason the counters exist.
+
+The physics the bot is built on is measured, not guessed
+(`sim/measured-physics.json`): the ball falls at 10 m/s² and never bounces,
+a disc accelerates at 12 m/s² and tops out near 9.2 m/s, the grapple costs
+4 stamina per tick, and the super jump reaches 8.9 m.
 
 ---
 
@@ -268,10 +332,21 @@ policy visited, so the policy is trained on its own mistakes instead of on
 its own habits. Without that label the bot would only ever imitate itself,
 which locks in whatever it already does — including its mistakes.
 
-**The learned policy is only as good as the traces.** The first policy is
+* **The learned policy is only as good as the traces.** The first policy is
   an imitation of the expert, so it inherits the expert's limits. The
   DAgger loop improves on it only as fast as the bot wins rounds, and a bot
   that never scores produces no better data than the expert gave it.
+* **A point is scored when a team is wiped out, not when the ball crosses a
+  line.** The round tracker watches the *opponent's disc* disappear, which is
+  the real win condition: the ball can kill a disc by touching it, or wipe a
+  team out by reaching the goal pocket. The goal lines themselves come from
+  the map (the pockets are the map's cap zones) and were measured against
+  the engine — the ball's centre has to reach map x = ±637.5 px, which is
+  22.7 m further out than the lines this project used before.
+* **The training data so far was labelled by the old, wrong round logic.**
+  The traces on disk were recorded before the fix, so their "win" and "loss"
+  marks are unreliable. New traces are labelled correctly; the old ones
+  should be re-collected rather than trusted.
 * **bonk.io is a game about other people.** The bot plays in rooms it creates
   (hidden) or rooms you point it at. Keep it out of public matchmaking
   unless you are comfortable with that — see *Etiquette* below.
