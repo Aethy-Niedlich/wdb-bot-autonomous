@@ -1,0 +1,57 @@
+{
+  "measuredAt": "2026-12-06",
+  "source": "bonk.io client physics, run headless on the WDB map (sim/measure.mjs)",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "tickHz": 30,
+    "pixelsPerMetre": 12
+  },
+  "ball": {
+    "gravityMps2": 9.999999999999991,
+    "airDrag": true,
+    "samples": 164
+  },
+  "disc": {
+    "groundAccelMps2": 11.982011329445228,
+    "groundAccelPerTick": 0.39940037764817427,
+    "topSpeedMps": 9.172407436383233
+  },
+  "jump": {
+    "grapple": {
+      "apexM": -0.022214814814816464,
+      "maxVyMps": 0.6664444444444444,
+      "apexFrame": 0
+    },
+    "grappleUp": {
+      "apexM": 2.710676898823744,
+      "maxVyMps": 14.843449081895187,
+      "apexFrame": 7
+    },
+    "grappleUpHeavy": {
+      "apexM": 8.9110523394696,
+      "maxVyMps": 42.68431776876287,
+      "apexFrame": 9
+    },
+    "up": {
+      "apexM": 6.033642340698407,
+      "maxVyMps": 9.730088888888888,
+      "apexFrame": 36
+    },
+    "heavy": {
+      "apexM": -0.022214814814816464,
+      "maxVyMps": 0.6664444444444444,
+      "apexFrame": 0
+    }
+  },
+  "stamina": {
+    "max": 1000,
+    "drainPerTick": 4
+  },
+  "goal": {
+    "lineLeftMapPx": -637.5,
+    "lineRightMapPx": 637.5,
+    "teamLeft": 2,
+    "teamRight": 3
+  }
+}
