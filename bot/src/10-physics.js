@@ -210,12 +210,28 @@
    * is known the walls are placed where the *map* says they are, which is the
    * only way to get them right: the live anchors sit in the middle of the
    * goal pockets, not on the wall.
+   *
+   * The goal lines matter most. The ball scores when it *touches* the goal
+   * pocket, so the line the ball's centre has to cross is the pocket's inner
+   * edge plus one ball radius: map x = -637.5 px and +637.5 px for "WeiRd
+   * DeAth BalL", i.e. -53.125 m and +53.125 m from the map origin. Reading
+   * the goal off the wrong shape (the thin +-365 px bars, which are the
+   * edges of the visible map) puts the goal 22.7 m out — further than the
+   * ball can ever get, so the goal would never be detected at all.
    */
   function applyMapGeometry(arena) {
     if (!arena || !mapGeometry || !liveOrigin) return arena;
     if (mapGeometry.wallLeft === null || mapGeometry.wallRight === null) return arena;
     arena.wallLeft = liveOrigin.x + mapGeometry.wallLeft;
     arena.wallRight = liveOrigin.x + mapGeometry.wallRight;
+    if (mapGeometry.goalLineLeft !== null && mapGeometry.goalLineLeft !== undefined) {
+      arena.goalLineLeft = liveOrigin.x + mapGeometry.goalLineLeft;
+    }
+    if (mapGeometry.goalLineRight !== null && mapGeometry.goalLineRight !== undefined) {
+      arena.goalLineRight = liveOrigin.x + mapGeometry.goalLineRight;
+    }
+    arena.goalTeamLeft = mapGeometry.goalTeamLeft;
+    arena.goalTeamRight = mapGeometry.goalTeamRight;
     arena.mapOrigin = liveOrigin;
     return arena;
   }
@@ -297,6 +313,13 @@
       goalRight: goalRight,
       wallLeft: wallLeft,
       wallRight: wallRight,
+      // The lines the ball's centre has to cross to score. They are filled in
+      // from the map (see applyMapGeometry); until then we cannot tell a
+      // goal from a ball that merely rolled into the corner.
+      goalLineLeft: null,
+      goalLineRight: null,
+      goalTeamLeft: null,
+      goalTeamRight: null,
       midX: midX,
       anchors: anchors
     };
@@ -517,6 +540,8 @@
     goalForUs: false,
     goalAgainst: false,
     died: false,
+    opponentDied: false,   // the other team's disc was wiped out
+    opponentIds: null,     // the ids we knew them by when the round started
     minBallX: Infinity,  // how far the ball travelled this round
     maxBallX: -Infinity,
     result: null,
@@ -525,7 +550,6 @@
   };
 
   var CENTER_TICKS_TO_END = 5;   // ~150 ms at 30 Hz
-  var GOAL_TOLERANCE = 0.3;      // metres past the wall that counts
 
   phys.round = round;   // the state object wants the live tracker too
 
@@ -587,21 +611,35 @@
       // The side is fixed for the whole round: it is decided at the
       // kickoff, when everybody is still on its own half.
       var onLeft = round.side !== 'right';
-      var ourWall = onLeft ? arena.wallRight : arena.wallLeft;
-      var theirWall = onLeft ? arena.wallLeft : arena.wallRight;
+      // A goal is the ball *touching* the goal pocket, so the line to cross
+      // is the pocket's inner edge (the ball's centre stops one radius
+      // short of it). The lines come from the map; without them we cannot
+      // tell a goal from a ball that merely rolled into the corner.
+      var ourLine = onLeft ? arena.goalLineRight : arena.goalLineLeft;
+      var theirLine = onLeft ? arena.goalLineLeft : arena.goalLineRight;
 
-      // A goal is the ball getting *past* the wall, on the far side of it.
-      // Which way "past" is depends on the side we are on: a player on the
-      // left attacks the right hand goal, a player on the right the left one.
-      if (onLeft) {
-        if (ball.x > ourWall + GOAL_TOLERANCE) round.goalForUs = true;
-        if (ball.x < theirWall - GOAL_TOLERANCE) round.goalAgainst = true;
-      } else {
-        if (ball.x < ourWall - GOAL_TOLERANCE) round.goalForUs = true;
-        if (ball.x > theirWall + GOAL_TOLERANCE) round.goalAgainst = true;
+      if (ourLine !== null && ourLine !== undefined) {
+        if (onLeft) {
+          if (ball.x > ourLine) round.goalForUs = true;
+          if (theirLine !== null && theirLine !== undefined && ball.x < theirLine) round.goalAgainst = true;
+        } else {
+          if (ball.x < ourLine) round.goalForUs = true;
+          if (theirLine !== null && theirLine !== undefined && ball.x > theirLine) round.goalAgainst = true;
+        }
       }
       if (ball.x < round.minBallX) round.minBallX = ball.x;
       if (ball.x > round.maxBallX) round.maxBallX = ball.x;
+
+      // The opponent is gone: the round is ours.
+      if (!round.opponentDied && round.opponentIds && round.opponentIds.length && discs) {
+        var present = {};
+        for (var q = 0; q < discs.length; q++) {
+          if (discs[q]) present[discs[q].id] = true;
+        }
+        for (var r = 0; r < round.opponentIds.length; r++) {
+          if (!present[round.opponentIds[r]]) { round.opponentDied = true; break; }
+        }
+      }
 
       // A round is only over once the ball has actually been played: during
       // the countdown it just sits at the kickoff spot.
@@ -624,15 +662,25 @@
   }
 
   function closeRound() {
-    if (round.goalForUs) {
+    if (round.opponentDied && round.died) {
+      // Both discs died: the game calls it a draw, and we do not learn from it.
+      round.result = 'unknown';
+      round.reason = 'draw';
+    } else if (round.opponentDied) {
+      // This is the *real* win condition: a point is scored when one team is
+      // wiped out. The ball killing the other team's disc is one way to get
+      // there; the ball reaching the goal pocket is another.
+      round.result = 'win';
+      round.reason = 'kill';
+    } else if (round.goalForUs) {
       round.result = 'win';
       round.reason = 'goal';
-    } else if (round.goalAgainst) {
-      round.result = 'loss';
-      round.reason = 'conceded';
     } else if (round.died) {
       round.result = 'loss';
       round.reason = 'death';
+    } else if (round.goalAgainst) {
+      round.result = 'loss';
+      round.reason = 'conceded';
     } else {
       round.result = 'unknown';
       round.reason = 'timeout';
@@ -648,6 +696,30 @@
     // which half belongs to which team.
     learnTeamSides(discs, arena);
     round.side = resolveSide(self, arena);
+    round.opponentIds = opponentIds(discs, self);
+  }
+
+  /**
+   * The ids of the discs that are not ours.
+   *
+   * A point in this game is scored when one team is wiped out, so the
+   * opponent vanishing is the win signal — much more reliable than watching
+   * where the ball is, because the ball reaches the goal pocket *and* kills
+   * on contact, and only the second one is visible from the ball alone.
+   */
+  function opponentIds(discs, self) {
+    var ids = [];
+    if (!discs) return ids;
+    var ourTeam = phys.ourTeam;
+    for (var i = 0; i < discs.length; i++) {
+      var d = discs[i];
+      if (!d) continue;
+      if (self && d.id !== null && d.id === self.id) continue;
+      if (ourTeam !== null && ourTeam !== undefined &&
+          d.team !== null && d.team !== undefined && d.team === ourTeam) continue;
+      if (d.id !== null && d.id !== undefined) ids.push(d.id);
+    }
+    return ids;
   }
 
   function resetRound(ball) {
@@ -657,6 +729,8 @@
     round.goalForUs = false;
     round.goalAgainst = false;
     round.died = false;
+    round.opponentDied = false;
+    round.opponentIds = null;
     round.minBallX = ball ? ball.x : Infinity;
     round.maxBallX = ball ? ball.x : -Infinity;
     round.result = null;
@@ -672,6 +746,8 @@
     round.goalForUs = false;
     round.goalAgainst = false;
     round.died = false;
+    round.opponentDied = false;
+    round.opponentIds = null;
     round.minBallX = Infinity;
     round.maxBallX = -Infinity;
     round.result = null;
