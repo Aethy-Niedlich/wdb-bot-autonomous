@@ -35,14 +35,18 @@
     var dt = 1 / 60;
     var steps = Math.min(240, Math.ceil(t / dt));
     var arena = state.arena;
+    // The ball cannot leave the arena through the goal pockets: the pocket
+    // is where it scores, so the ball stops there.
+    var minX = (arena.goalLineLeft !== null && arena.goalLineLeft !== undefined) ? arena.goalLineLeft : arena.minX;
+    var maxX = (arena.goalLineRight !== null && arena.goalLineRight !== undefined) ? arena.goalLineRight : arena.maxX;
 
     for (var i = 0; i < steps; i++) {
       vy -= g * dt;
       x += vx * dt;
       y += vy * dt;
 
-      if (x < arena.minX) { x = arena.minX; vx = Math.abs(vx) * cfg.bounce; }
-      else if (x > arena.maxX) { x = arena.maxX; vx = -Math.abs(vx) * cfg.bounce; }
+      if (x < minX) { x = minX; vx = Math.abs(vx) * cfg.bounce; }
+      else if (x > maxX) { x = maxX; vx = -Math.abs(vx) * cfg.bounce; }
 
       if (y < arena.minY) { y = arena.minY; vy = Math.abs(vy) * cfg.bounce; }
       else if (y > state.floorY) {
