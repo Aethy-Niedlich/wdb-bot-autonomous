@@ -12,8 +12,11 @@
     "build": "node bot/build.mjs",
     "play": "node runner/play.mjs",
     "test": "node --test test/*.test.mjs",
-    "lint": "node --check bot/src/00-config.js && node --check bot/src/10-physics.js && node --check bot/src/20-perception.js && node --check bot/src/30-expert.js && node --check bot/src/40-policy.js && node --check bot/src/50-input.js && node --check bot/src/60-recorder.js && node --check bot/src/70-main.js && node --check runner/play.mjs && node --check runner/map.mjs",
-    "train": "python3 train/train_bc.py"
+    "lint": "node --check bot/src/00-config.js && node --check bot/src/10-physics.js && node --check bot/src/20-perception.js && node --check bot/src/30-expert.js && node --check bot/src/40-policy.js && node --check bot/src/50-input.js && node --check bot/src/60-recorder.js && node --check bot/src/70-main.js && node --check runner/play.mjs && node --check runner/map.mjs && node --check runner/geometry.mjs && node --check sim/engine.mjs && node --check sim/evaluate.mjs && node --check sim/measure.mjs && node --check sim/opponents.mjs && node --check sim/bot-bridge.mjs && node --check sim/fetch_engine.mjs && node --check sim/bonk_init.mjs",
+    "train": "python3 train/train_bc.py",
+    "sim:fetch": "node sim/fetch_engine.mjs",
+    "sim:measure": "node sim/measure.mjs",
+    "sim:eval": "node sim/evaluate.mjs"
   },
   "dependencies": {
     "bonktools": "0.2.7",
