@@ -99,8 +99,18 @@ The arena is reconstructed from the anchor bodies: the outermost static bodies
 are the goal zones and the floor is where the players stand. The **walls**,
 however, cannot be read that way — the anchor on each side sits in the middle
 of the goal pocket, about 12 m outside the wall itself. The runner therefore
-passes the map's geometry to the bot (`runner/map.mjs` derives the walls, the
-goal areas, the floor and the list of static bodies from the map's shapes).
+passes the map's geometry to the bot (`runner/geometry.mjs` derives the walls,
+the goal lines, the floor and the list of static bodies from the map's
+shapes and its cap zones).
+
+The goal line is the part that is easy to get wrong. The ball scores by
+*touching* a goal pocket, and the pockets are the map's **cap zones**: a
+wide, very tall box at each end of the map, spanning map x = ±650..±750 px.
+The ball's centre therefore has to reach ±637.5 px — the pocket's inner edge
+plus one ball radius — which is map x = ±53.125 m. Reading the goal off the
+thin ±365 px bars instead (they are the edges of the *visible map*, not the
+pockets) puts it 22.7 m out, further than the ball can ever get, so a goal
+could never be detected at all.
 
 To place the map in the live world the bot lines the live static bodies up
 with the map's: it tries every live body against every map body and keeps the
@@ -111,10 +121,14 @@ how the bot once decided it had scored with the ball nowhere near a goal.)
 
 ```
 map metres  ──▶  live metres = map metres + the shift found by matching
-walls        ±46.25   →  live -15.83 and 76.67
-goal areas   ±58.33   →  live -27.92 and 88.75   (matches the live anchors)
-floor        -20.42   →  live 39.55
+side walls   ±29.58   →  live   0.83 and 60.00   (map x = ±355 px)
+goal lines   ±53.13   →  live -22.71 and 83.54   (map x = ±637.5 px)
+goal pockets ±54.17   →  live -23.75 and 84.58   (map x = ±650 px)
+floor         18.75   →  live  39.58
 ```
+
+The live goal lines (-22.71 m and +83.54 m) are the numbers the engine
+reports, and they are what `sim/measured-physics.json` records.
 
 The match is done on the **whole** set of static bodies, not on the two
 outermost ones: while the world is still being built the goal markers may be
@@ -125,7 +139,17 @@ missing, and then the anchor in the middle would be taken for a wall.
 The map's goal areas are named after the team that *wins* when the ball gets
 there, and they sit at the **opponent's** end: `"red win"` is at blue's end
 and `"blue win"` at red's end. So the bot always attacks the extreme on the
-far side of the barrier from itself.
+far side of the barrier from itself. Team 2 (red) spawns on the right and
+attacks the left pocket; team 3 (blue) spawns on the left and attacks the
+right one.
+
+### What actually scores
+
+A point is scored when one team is **wiped out**, not when the ball crosses
+a line. The ball can do that two ways: it kills any disc it touches, and
+reaching a goal pocket completes the map's cap zone, which kills the other
+team. So the round tracker watches the *opponent's disc* disappear — that is
+the win signal — and uses the goal lines as a secondary hint.
 
 ### Which half are we on?
 
