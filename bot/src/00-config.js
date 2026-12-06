@@ -41,6 +41,57 @@
   /** Names used by the log/trace format. Order is stable: it is the action index. */
   var CONTROL_NAMES = ['left', 'right', 'up', 'down', 'heavy', 'grapple'];
 
+  /* ---------------------------------------------------------------- actions */
+
+  /**
+   * The canonical action table: 36 masks.
+   *
+   *   [nothing | left | right] x [nothing | up | down] x [nothing | heavy | grapple]
+   *   plus the nine [heavy + grapple] combinations.
+   *
+   * The last nine matter: "heavy" is the super-jump modifier and the super
+   * jump needs the grapple as well, so a table without heavy+grapple cannot
+   * express the strongest move in the game. (An earlier version of this file
+   * had only 27 masks and silently folded heavy+grapple onto heavy, which
+   * made the super jump unreachable.)
+   */
+  var ACTION_TABLE = (function () {
+    var out = [];
+    var h = [0, CONTROL.LEFT, CONTROL.RIGHT];
+    var v = [0, CONTROL.UP, CONTROL.DOWN];
+    var m = [0, CONTROL.HEAVY, CONTROL.GRAPPLE];
+    for (var i = 0; i < h.length; i++) {
+      for (var j = 0; j < v.length; j++) {
+        for (var k = 0; k < m.length; k++) out.push(h[i] | v[j] | m[k]);
+      }
+    }
+    for (var a = 0; a < h.length; a++) {
+      for (var b = 0; b < v.length; b++) {
+        out.push(h[a] | v[b] | CONTROL.HEAVY | CONTROL.GRAPPLE);
+      }
+    }
+    return out;
+  })();
+
+  var MASK_TO_ACTION = {};
+  for (var ai = 0; ai < ACTION_TABLE.length; ai++) MASK_TO_ACTION[ACTION_TABLE[ai]] = ai;
+
+  /**
+   * Fold a raw control mask onto the canonical action table.
+   *
+   * Left+right and up+down cancel out (the game does the same); heavy and
+   * grapple are *not* collapsed, because heavy+grapple is the super jump.
+   */
+  function maskToActionIndex(mask) {
+    var m = mask | 0;
+    if (m & CONTROL.LEFT && m & CONTROL.RIGHT) m &= ~(CONTROL.LEFT | CONTROL.RIGHT);
+    if (m & CONTROL.UP && m & CONTROL.DOWN) m &= ~(CONTROL.UP | CONTROL.DOWN);
+    m &= 0x3F;
+    if (Object.prototype.hasOwnProperty.call(MASK_TO_ACTION, m)) return MASK_TO_ACTION[m];
+    // Anything else (a stray bit) falls back to the nearest legal mask.
+    return 0;
+  }
+
   /**
    * The default bonk.io key layout. The real client stores its own layout in
    * localStorage; when we find it we prefer those bindings so the bot drives
@@ -87,18 +138,24 @@
     // physics body with that id is ours, we do not have to guess.
     lobbyId: null,
 
-    /* prediction */
-    gravity: 9.8,           // m/s^2, refined at runtime from observed fall
-    bounce: 0.45,           // restitution used by the flight model
-    slide: 0.06,            // horizontal friction while the ball rolls
+    /* prediction
+     *
+     * These are not guesses: they were measured by running bonk.io's own
+     * physics headless on the WDB map (see sim/measure.mjs and
+     * sim/measured-physics.json). The ball falls at 10 m/s^2, it does not
+     * bounce (its restitution is disabled) and it does not slow down in the
+     * air. */
+    gravity: 10.0,           // m/s^2, the ball's gravity (measured)
+    bounce: 0.0,             // the ball's restitution is off: it never bounces
+    slide: 0.0,              // no air drag: a flying ball keeps its speed
 
     /* safety */
     killMargin: 0.9,        // metres of clearance we keep from the ball
     safetyHorizon: 0.8,     // seconds of the future we check for danger
-    grabRange: 8.0,         // metres: the grapple reaches roughly this far
+    grabRange: 10.0,        // metres: the grapple reaches this far (120 px)
 
     /* controller */
-    maxSpeed: 9.0,          // m/s we try not to exceed horizontally
+    maxSpeed: 9.2,          // m/s we try not to exceed horizontally (measured)
     approachSpeed: 7.0,
     retreatSpeed: 6.0,
     holdMs: 120,            // how long a single key press is held
@@ -147,8 +204,15 @@
   WDB.CONTROL = CONTROL;
   WDB.CONTROL_NAMES = CONTROL_NAMES;
   WDB.DEFAULT_KEYS = DEFAULT_KEYS;
+  WDB.ACTION_TABLE = ACTION_TABLE;
   WDB.PPM = PPM;
   WDB.TICK_HZ = TICK_HZ;
   WDB.CFG = CFG;
-  WDB.util = { clamp: clamp, hyp: hyp, maskToNames: maskToNames, namesToMask: namesToMask };
+  WDB.util = {
+    clamp: clamp,
+    hyp: hyp,
+    maskToNames: maskToNames,
+    namesToMask: namesToMask,
+    maskToActionIndex: maskToActionIndex
+  };
 })(typeof window !== 'undefined' ? window : globalThis);
