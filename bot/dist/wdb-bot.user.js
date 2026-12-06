@@ -56,6 +56,57 @@
   /** Names used by the log/trace format. Order is stable: it is the action index. */
   var CONTROL_NAMES = ['left', 'right', 'up', 'down', 'heavy', 'grapple'];
 
+  /* ---------------------------------------------------------------- actions */
+
+  /**
+   * The canonical action table: 36 masks.
+   *
+   *   [nothing | left | right] x [nothing | up | down] x [nothing | heavy | grapple]
+   *   plus the nine [heavy + grapple] combinations.
+   *
+   * The last nine matter: "heavy" is the super-jump modifier and the super
+   * jump needs the grapple as well, so a table without heavy+grapple cannot
+   * express the strongest move in the game. (An earlier version of this file
+   * had only 27 masks and silently folded heavy+grapple onto heavy, which
+   * made the super jump unreachable.)
+   */
+  var ACTION_TABLE = (function () {
+    var out = [];
+    var h = [0, CONTROL.LEFT, CONTROL.RIGHT];
+    var v = [0, CONTROL.UP, CONTROL.DOWN];
+    var m = [0, CONTROL.HEAVY, CONTROL.GRAPPLE];
+    for (var i = 0; i < h.length; i++) {
+      for (var j = 0; j < v.length; j++) {
+        for (var k = 0; k < m.length; k++) out.push(h[i] | v[j] | m[k]);
+      }
+    }
+    for (var a = 0; a < h.length; a++) {
+      for (var b = 0; b < v.length; b++) {
+        out.push(h[a] | v[b] | CONTROL.HEAVY | CONTROL.GRAPPLE);
+      }
+    }
+    return out;
+  })();
+
+  var MASK_TO_ACTION = {};
+  for (var ai = 0; ai < ACTION_TABLE.length; ai++) MASK_TO_ACTION[ACTION_TABLE[ai]] = ai;
+
+  /**
+   * Fold a raw control mask onto the canonical action table.
+   *
+   * Left+right and up+down cancel out (the game does the same); heavy and
+   * grapple are *not* collapsed, because heavy+grapple is the super jump.
+   */
+  function maskToActionIndex(mask) {
+    var m = mask | 0;
+    if (m & CONTROL.LEFT && m & CONTROL.RIGHT) m &= ~(CONTROL.LEFT | CONTROL.RIGHT);
+    if (m & CONTROL.UP && m & CONTROL.DOWN) m &= ~(CONTROL.UP | CONTROL.DOWN);
+    m &= 0x3F;
+    if (Object.prototype.hasOwnProperty.call(MASK_TO_ACTION, m)) return MASK_TO_ACTION[m];
+    // Anything else (a stray bit) falls back to the nearest legal mask.
+    return 0;
+  }
+
   /**
    * The default bonk.io key layout. The real client stores its own layout in
    * localStorage; when we find it we prefer those bindings so the bot drives
@@ -102,18 +153,24 @@
     // physics body with that id is ours, we do not have to guess.
     lobbyId: null,
 
-    /* prediction */
-    gravity: 9.8,           // m/s^2, refined at runtime from observed fall
-    bounce: 0.45,           // restitution used by the flight model
-    slide: 0.06,            // horizontal friction while the ball rolls
+    /* prediction
+     *
+     * These are not guesses: they were measured by running bonk.io's own
+     * physics headless on the WDB map (see sim/measure.mjs and
+     * sim/measured-physics.json). The ball falls at 10 m/s^2, it does not
+     * bounce (its restitution is disabled) and it does not slow down in the
+     * air. */
+    gravity: 10.0,           // m/s^2, the ball's gravity (measured)
+    bounce: 0.0,             // the ball's restitution is off: it never bounces
+    slide: 0.0,              // no air drag: a flying ball keeps its speed
 
     /* safety */
     killMargin: 0.9,        // metres of clearance we keep from the ball
     safetyHorizon: 0.8,     // seconds of the future we check for danger
-    grabRange: 8.0,         // metres: the grapple reaches roughly this far
+    grabRange: 10.0,        // metres: the grapple reaches this far (120 px)
 
     /* controller */
-    maxSpeed: 9.0,          // m/s we try not to exceed horizontally
+    maxSpeed: 9.2,          // m/s we try not to exceed horizontally (measured)
     approachSpeed: 7.0,
     retreatSpeed: 6.0,
     holdMs: 120,            // how long a single key press is held
@@ -162,10 +219,17 @@
   WDB.CONTROL = CONTROL;
   WDB.CONTROL_NAMES = CONTROL_NAMES;
   WDB.DEFAULT_KEYS = DEFAULT_KEYS;
+  WDB.ACTION_TABLE = ACTION_TABLE;
   WDB.PPM = PPM;
   WDB.TICK_HZ = TICK_HZ;
   WDB.CFG = CFG;
-  WDB.util = { clamp: clamp, hyp: hyp, maskToNames: maskToNames, namesToMask: namesToMask };
+  WDB.util = {
+    clamp: clamp,
+    hyp: hyp,
+    maskToNames: maskToNames,
+    namesToMask: namesToMask,
+    maskToActionIndex: maskToActionIndex
+  };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 
@@ -382,12 +446,28 @@
    * is known the walls are placed where the *map* says they are, which is the
    * only way to get them right: the live anchors sit in the middle of the
    * goal pockets, not on the wall.
+   *
+   * The goal lines matter most. The ball scores when it *touches* the goal
+   * pocket, so the line the ball's centre has to cross is the pocket's inner
+   * edge plus one ball radius: map x = -637.5 px and +637.5 px for "WeiRd
+   * DeAth BalL", i.e. -53.125 m and +53.125 m from the map origin. Reading
+   * the goal off the wrong shape (the thin +-365 px bars, which are the
+   * edges of the visible map) puts the goal 22.7 m out — further than the
+   * ball can ever get, so the goal would never be detected at all.
    */
   function applyMapGeometry(arena) {
     if (!arena || !mapGeometry || !liveOrigin) return arena;
     if (mapGeometry.wallLeft === null || mapGeometry.wallRight === null) return arena;
     arena.wallLeft = liveOrigin.x + mapGeometry.wallLeft;
     arena.wallRight = liveOrigin.x + mapGeometry.wallRight;
+    if (mapGeometry.goalLineLeft !== null && mapGeometry.goalLineLeft !== undefined) {
+      arena.goalLineLeft = liveOrigin.x + mapGeometry.goalLineLeft;
+    }
+    if (mapGeometry.goalLineRight !== null && mapGeometry.goalLineRight !== undefined) {
+      arena.goalLineRight = liveOrigin.x + mapGeometry.goalLineRight;
+    }
+    arena.goalTeamLeft = mapGeometry.goalTeamLeft;
+    arena.goalTeamRight = mapGeometry.goalTeamRight;
     arena.mapOrigin = liveOrigin;
     return arena;
   }
@@ -469,6 +549,13 @@
       goalRight: goalRight,
       wallLeft: wallLeft,
       wallRight: wallRight,
+      // The lines the ball's centre has to cross to score. They are filled in
+      // from the map (see applyMapGeometry); until then we cannot tell a
+      // goal from a ball that merely rolled into the corner.
+      goalLineLeft: null,
+      goalLineRight: null,
+      goalTeamLeft: null,
+      goalTeamRight: null,
       midX: midX,
       anchors: anchors
     };
@@ -689,6 +776,8 @@
     goalForUs: false,
     goalAgainst: false,
     died: false,
+    opponentDied: false,   // the other team's disc was wiped out
+    opponentIds: null,     // the ids we knew them by when the round started
     minBallX: Infinity,  // how far the ball travelled this round
     maxBallX: -Infinity,
     result: null,
@@ -697,7 +786,6 @@
   };
 
   var CENTER_TICKS_TO_END = 5;   // ~150 ms at 30 Hz
-  var GOAL_TOLERANCE = 0.3;      // metres past the wall that counts
 
   phys.round = round;   // the state object wants the live tracker too
 
@@ -759,21 +847,35 @@
       // The side is fixed for the whole round: it is decided at the
       // kickoff, when everybody is still on its own half.
       var onLeft = round.side !== 'right';
-      var ourWall = onLeft ? arena.wallRight : arena.wallLeft;
-      var theirWall = onLeft ? arena.wallLeft : arena.wallRight;
+      // A goal is the ball *touching* the goal pocket, so the line to cross
+      // is the pocket's inner edge (the ball's centre stops one radius
+      // short of it). The lines come from the map; without them we cannot
+      // tell a goal from a ball that merely rolled into the corner.
+      var ourLine = onLeft ? arena.goalLineRight : arena.goalLineLeft;
+      var theirLine = onLeft ? arena.goalLineLeft : arena.goalLineRight;
 
-      // A goal is the ball getting *past* the wall, on the far side of it.
-      // Which way "past" is depends on the side we are on: a player on the
-      // left attacks the right hand goal, a player on the right the left one.
-      if (onLeft) {
-        if (ball.x > ourWall + GOAL_TOLERANCE) round.goalForUs = true;
-        if (ball.x < theirWall - GOAL_TOLERANCE) round.goalAgainst = true;
-      } else {
-        if (ball.x < ourWall - GOAL_TOLERANCE) round.goalForUs = true;
-        if (ball.x > theirWall + GOAL_TOLERANCE) round.goalAgainst = true;
+      if (ourLine !== null && ourLine !== undefined) {
+        if (onLeft) {
+          if (ball.x > ourLine) round.goalForUs = true;
+          if (theirLine !== null && theirLine !== undefined && ball.x < theirLine) round.goalAgainst = true;
+        } else {
+          if (ball.x < ourLine) round.goalForUs = true;
+          if (theirLine !== null && theirLine !== undefined && ball.x > theirLine) round.goalAgainst = true;
+        }
       }
       if (ball.x < round.minBallX) round.minBallX = ball.x;
       if (ball.x > round.maxBallX) round.maxBallX = ball.x;
+
+      // The opponent is gone: the round is ours.
+      if (!round.opponentDied && round.opponentIds && round.opponentIds.length && discs) {
+        var present = {};
+        for (var q = 0; q < discs.length; q++) {
+          if (discs[q]) present[discs[q].id] = true;
+        }
+        for (var r = 0; r < round.opponentIds.length; r++) {
+          if (!present[round.opponentIds[r]]) { round.opponentDied = true; break; }
+        }
+      }
 
       // A round is only over once the ball has actually been played: during
       // the countdown it just sits at the kickoff spot.
@@ -796,15 +898,25 @@
   }
 
   function closeRound() {
-    if (round.goalForUs) {
+    if (round.opponentDied && round.died) {
+      // Both discs died: the game calls it a draw, and we do not learn from it.
+      round.result = 'unknown';
+      round.reason = 'draw';
+    } else if (round.opponentDied) {
+      // This is the *real* win condition: a point is scored when one team is
+      // wiped out. The ball killing the other team's disc is one way to get
+      // there; the ball reaching the goal pocket is another.
+      round.result = 'win';
+      round.reason = 'kill';
+    } else if (round.goalForUs) {
       round.result = 'win';
       round.reason = 'goal';
-    } else if (round.goalAgainst) {
-      round.result = 'loss';
-      round.reason = 'conceded';
     } else if (round.died) {
       round.result = 'loss';
       round.reason = 'death';
+    } else if (round.goalAgainst) {
+      round.result = 'loss';
+      round.reason = 'conceded';
     } else {
       round.result = 'unknown';
       round.reason = 'timeout';
@@ -820,6 +932,30 @@
     // which half belongs to which team.
     learnTeamSides(discs, arena);
     round.side = resolveSide(self, arena);
+    round.opponentIds = opponentIds(discs, self);
+  }
+
+  /**
+   * The ids of the discs that are not ours.
+   *
+   * A point in this game is scored when one team is wiped out, so the
+   * opponent vanishing is the win signal — much more reliable than watching
+   * where the ball is, because the ball reaches the goal pocket *and* kills
+   * on contact, and only the second one is visible from the ball alone.
+   */
+  function opponentIds(discs, self) {
+    var ids = [];
+    if (!discs) return ids;
+    var ourTeam = phys.ourTeam;
+    for (var i = 0; i < discs.length; i++) {
+      var d = discs[i];
+      if (!d) continue;
+      if (self && d.id !== null && d.id === self.id) continue;
+      if (ourTeam !== null && ourTeam !== undefined &&
+          d.team !== null && d.team !== undefined && d.team === ourTeam) continue;
+      if (d.id !== null && d.id !== undefined) ids.push(d.id);
+    }
+    return ids;
   }
 
   function resetRound(ball) {
@@ -829,6 +965,8 @@
     round.goalForUs = false;
     round.goalAgainst = false;
     round.died = false;
+    round.opponentDied = false;
+    round.opponentIds = null;
     round.minBallX = ball ? ball.x : Infinity;
     round.maxBallX = ball ? ball.x : -Infinity;
     round.result = null;
@@ -844,6 +982,8 @@
     round.goalForUs = false;
     round.goalAgainst = false;
     round.died = false;
+    round.opponentDied = false;
+    round.opponentIds = null;
     round.minBallX = Infinity;
     round.maxBallX = -Infinity;
     round.result = null;
@@ -965,22 +1105,30 @@
 
     /* The goal we attack.
      *
-     * The map has one goal area per team, at the *far* end from that team's
-     * spawn: "red win" sits at blue's end and "blue win" at red's end. A
-     * team scores by pushing the ball into the area named after itself,
-     * which always means the end the other team defends. In other words the
-     * goal is the extreme on the opposite side of the barrier from us.
+     * A team scores by getting the ball into the goal *pocket* at the far
+     * end. The pocket is a wide box; the ball has to touch it, so the line
+     * the ball's centre crosses is the pocket's inner edge plus one ball
+     * radius. The map knows where that is, and the physics module shifts it
+     * into the live world (arena.goalLineLeft / arena.goalLineRight).
      *
-     * The wall anchors (the side walls) sit between the play area and the
-     * goal area, so the ball counts as scored once it is *past* the wall. */
-    // The net we attack (it is at the opponent's end) and the net we defend.
-    var attackGoalX = side === 'left' ? arena.maxX : arena.minX;
-    var ownGoalX = side === 'left' ? arena.minX : arena.maxX;
+     * A team always attacks the pocket on the *other* side of the map from
+     * the half it owns: the team on the left half attacks the right pocket
+     * and vice versa. */
+    var attackGoalX = side === 'left' ? arena.goalLineRight : arena.goalLineLeft;
+    var ownGoalX = side === 'left' ? arena.goalLineLeft : arena.goalLineRight;
+    // Without the map (the origin could not be recovered) fall back to the
+    // outer edges of the arena, which is worse but keeps the bot moving.
+    if (attackGoalX === null || attackGoalX === undefined) {
+      attackGoalX = side === 'left' ? arena.maxX : arena.minX;
+    }
+    if (ownGoalX === null || ownGoalX === undefined) {
+      ownGoalX = side === 'left' ? arena.minX : arena.maxX;
+    }
     var goal = {
       x: attackGoalX,
       y: floorY,
-      // where the ball has to get to: just behind the wall we are attacking
-      lineX: side === 'left' ? arena.wallRight : arena.wallLeft
+      // where the ball has to get to: the line that scores
+      lineX: attackGoalX
     };
 
     var opponents = [];
@@ -1132,14 +1280,18 @@
     var dt = 1 / 60;
     var steps = Math.min(240, Math.ceil(t / dt));
     var arena = state.arena;
+    // The ball cannot leave the arena through the goal pockets: the pocket
+    // is where it scores, so the ball stops there.
+    var minX = (arena.goalLineLeft !== null && arena.goalLineLeft !== undefined) ? arena.goalLineLeft : arena.minX;
+    var maxX = (arena.goalLineRight !== null && arena.goalLineRight !== undefined) ? arena.goalLineRight : arena.maxX;
 
     for (var i = 0; i < steps; i++) {
       vy -= g * dt;
       x += vx * dt;
       y += vy * dt;
 
-      if (x < arena.minX) { x = arena.minX; vx = Math.abs(vx) * cfg.bounce; }
-      else if (x > arena.maxX) { x = arena.maxX; vx = -Math.abs(vx) * cfg.bounce; }
+      if (x < minX) { x = minX; vx = Math.abs(vx) * cfg.bounce; }
+      else if (x > maxX) { x = maxX; vx = -Math.abs(vx) * cfg.bounce; }
 
       if (y < arena.minY) { y = arena.minY; vy = Math.abs(vy) * cfg.bounce; }
       else if (y > state.floorY) {
