@@ -1,0 +1,116 @@
+{
+  "startedAt": "2026-12-07T07:47:47.567Z",
+  "finishedAt": "2026-12-07T07:57:47.567Z",
+  "minutes": 10,
+  "room": "https://bonk.io/463915qvrnv",
+  "map": {
+    "name": "WeiRd DeAth BalL",
+    "author": "jin0412",
+    "dbid": 80622
+  },
+  "bots": 2,
+  "status": {
+    "installed": true,
+    "enabled": true,
+    "tick": 18618,
+    "physicsTick": 6732,
+    "self": {
+      "id": 0,
+      "x": 65.08508216593198,
+      "y": 41.044648413142184,
+      "vx": -0.3441014820654114,
+      "vy": 18.770380713668352
+    },
+    "selfId": 0,
+    "lobbyId": 1,
+    "ball": {
+      "id": 2,
+      "x": 36.5,
+      "y": 50.83333333333337,
+      "vx": 0,
+      "vy": -0.5
+    },
+    "arena": {
+      "minX": 0,
+      "maxX": 36.5,
+      "minY": 0,
+      "maxY": 37,
+      "floorY": 42.044648413142184,
+      "ceilingY": 0,
+      "goalLeft": 0,
+      "goalRight": 36.5,
+      "wallLeft": 0,
+      "wallRight": 36.5,
+      "goalLineLeft": null,
+      "goalLineRight": null,
+      "goalTeamLeft": null,
+      "goalTeamRight": null,
+      "midX": 18.25,
+      "anchors": [
+        {
+          "x": 36.5,
+          "y": 37
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ]
+    },
+    "discs": 1,
+    "joints": [
+      {
+        "type": 2,
+        "aId": 3,
+        "bId": -1,
+        "length": 0
+      },
+      {
+        "type": 2,
+        "aId": 2,
+        "bId": -1,
+        "length": 0
+      },
+      {
+        "type": 1,
+        "aId": 0,
+        "bId": -1,
+        "length": 0
+      }
+    ],
+    "source": "policy",
+    "decision": {
+      "keys": [
+        "right"
+      ],
+      "why": "policy:18",
+      "source": "policy"
+    },
+    "lastRound": {
+      "id": 4,
+      "result": "unknown",
+      "reason": "draw"
+    },
+    "round": 5,
+    "calibrating": false,
+    "errors": 0,
+    "lastError": null,
+    "recorder": {
+      "enabled": true,
+      "lines": 17960,
+      "maxLines": 200000,
+      "startedAt": 1796629648639,
+      "round": 5,
+      "rounds": 4,
+      "wins": 1,
+      "losses": 0,
+      "unknown": 3
+    },
+    "policy": {
+      "loaded": true,
+      "steps": 2461,
+      "error": null
+    },
+    "uptimeMs": 634049
+  }
+}
