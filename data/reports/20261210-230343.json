@@ -1,0 +1,111 @@
+{
+  "startedAt": "2026-12-10T22:53:41.899Z",
+  "finishedAt": "2026-12-10T23:03:41.899Z",
+  "minutes": 10,
+  "room": "https://bonk.io/757035fwxzu",
+  "map": {
+    "name": "WeiRd DeAth BalL",
+    "author": "jin0412",
+    "dbid": 80622
+  },
+  "bots": 2,
+  "status": {
+    "installed": true,
+    "enabled": true,
+    "tick": 18162,
+    "physicsTick": 17727,
+    "self": null,
+    "selfId": null,
+    "lobbyId": 1,
+    "ball": null,
+    "arena": {
+      "minX": 0,
+      "maxX": 70,
+      "minY": 0,
+      "maxY": 47,
+      "floorY": 47,
+      "ceilingY": 0,
+      "goalLeft": 0,
+      "goalRight": 70,
+      "wallLeft": 14.5,
+      "wallRight": 58.5,
+      "goalLineLeft": null,
+      "goalLineRight": null,
+      "goalTeamLeft": null,
+      "goalTeamRight": null,
+      "midX": 35,
+      "anchors": [
+        {
+          "x": 70,
+          "y": 47
+        },
+        {
+          "x": 36.1,
+          "y": 27
+        },
+        {
+          "x": 58.5,
+          "y": 19
+        },
+        {
+          "x": 58.500000000000014,
+          "y": 34
+        },
+        {
+          "x": 14.5,
+          "y": 34
+        },
+        {
+          "x": 14.500000000000002,
+          "y": 20
+        },
+        {
+          "x": 36.5,
+          "y": 25
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ]
+    },
+    "discs": 0,
+    "joints": [],
+    "source": "policy",
+    "decision": {
+      "keys": [
+        "right",
+        "up",
+        "grapple"
+      ],
+      "why": "policy:23",
+      "source": "policy"
+    },
+    "lastRound": {
+      "id": 6,
+      "result": "unknown",
+      "reason": "draw"
+    },
+    "round": 7,
+    "calibrating": true,
+    "errors": 0,
+    "lastError": null,
+    "recorder": {
+      "enabled": true,
+      "lines": 4551,
+      "maxLines": 200000,
+      "startedAt": 1796943202648,
+      "round": 7,
+      "rounds": 6,
+      "wins": 1,
+      "losses": 3,
+      "unknown": 2
+    },
+    "policy": {
+      "loaded": true,
+      "steps": 2695,
+      "error": null
+    },
+    "uptimeMs": 634281
+  }
+}
