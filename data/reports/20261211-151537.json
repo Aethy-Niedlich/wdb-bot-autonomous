@@ -1,0 +1,130 @@
+{
+  "startedAt": "2026-12-11T15:05:36.429Z",
+  "finishedAt": "2026-12-11T15:15:36.429Z",
+  "minutes": 10,
+  "room": "https://bonk.io/373310zenhy",
+  "map": {
+    "name": "WeiRd DeAth BalL",
+    "author": "jin0412",
+    "dbid": 80622
+  },
+  "bots": 2,
+  "status": {
+    "installed": true,
+    "enabled": true,
+    "tick": 18708,
+    "physicsTick": 1547,
+    "self": {
+      "id": 1,
+      "x": 57.95833333333333,
+      "y": 23.6882359509357,
+      "vx": 0,
+      "vy": 7.023104727314266
+    },
+    "selfId": 1,
+    "lobbyId": 1,
+    "ball": {
+      "id": 4,
+      "x": 57.916666666666664,
+      "y": 27.792020385174062,
+      "vx": 0,
+      "vy": 7.355724706357756
+    },
+    "arena": {
+      "minX": -27.916666666666668,
+      "maxX": 88.75,
+      "minY": 0,
+      "maxY": 20.833333333333332,
+      "floorY": 24.6882359509357,
+      "ceilingY": 0,
+      "goalLeft": -27.916666666666668,
+      "goalRight": 88.75,
+      "wallLeft": -15.833333333333334,
+      "wallRight": 76.66666666666667,
+      "goalLineLeft": null,
+      "goalLineRight": null,
+      "goalTeamLeft": null,
+      "goalTeamRight": null,
+      "midX": 30.416666666666664,
+      "anchors": [
+        {
+          "x": 30.416666666666668,
+          "y": 20.833333333333332
+        },
+        {
+          "x": 30.416666666666668,
+          "y": 4.166666666666667
+        },
+        {
+          "x": 30.41666666666667,
+          "y": 20.83333333333333
+        },
+        {
+          "x": 88.75,
+          "y": 20.833333333333332
+        },
+        {
+          "x": -27.916666666666668,
+          "y": 20.833333333333332
+        },
+        {
+          "x": -15.833333333333334,
+          "y": 9.416666666666666
+        },
+        {
+          "x": 76.66666666666667,
+          "y": 9.416666666666666
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ]
+    },
+    "discs": 1,
+    "joints": [
+      {
+        "type": 2,
+        "aId": 6,
+        "bId": -1,
+        "length": 0
+      }
+    ],
+    "source": "policy",
+    "decision": {
+      "keys": [
+        "right",
+        "up",
+        "grapple"
+      ],
+      "why": "policy:23",
+      "source": "policy"
+    },
+    "lastRound": {
+      "id": 4,
+      "result": "unknown",
+      "reason": "draw"
+    },
+    "round": 5,
+    "calibrating": false,
+    "errors": 0,
+    "lastError": null,
+    "recorder": {
+      "enabled": true,
+      "lines": 18224,
+      "maxLines": 200000,
+      "startedAt": 1797001517606,
+      "round": 5,
+      "rounds": 4,
+      "wins": 0,
+      "losses": 1,
+      "unknown": 3
+    },
+    "policy": {
+      "loaded": true,
+      "steps": 2868,
+      "error": null
+    },
+    "uptimeMs": 634107
+  }
+}
