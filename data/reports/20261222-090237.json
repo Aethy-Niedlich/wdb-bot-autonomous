@@ -1,0 +1,122 @@
+{
+  "startedAt": "2026-12-22T08:52:36.106Z",
+  "finishedAt": "2026-12-22T09:02:36.106Z",
+  "minutes": 10,
+  "room": "https://bonk.io/604265ywoko",
+  "map": {
+    "name": "WeiRd DeAth BalL",
+    "author": "jin0412",
+    "dbid": 80622
+  },
+  "bots": 2,
+  "status": {
+    "installed": true,
+    "enabled": true,
+    "tick": 1373,
+    "physicsTick": 746,
+    "self": null,
+    "selfId": null,
+    "lobbyId": 1,
+    "ball": {
+      "id": 4,
+      "x": 23.91759003941485,
+      "y": 38.5417006533597,
+      "vx": -2.9171216343946345,
+      "vy": 0.00012974570458962418
+    },
+    "arena": {
+      "minX": -27.916666666666668,
+      "maxX": 88.75,
+      "minY": 0,
+      "maxY": 20.833333333333332,
+      "floorY": 20.833333333333332,
+      "ceilingY": 0,
+      "goalLeft": -27.916666666666668,
+      "goalRight": 88.75,
+      "wallLeft": -15.833333333333334,
+      "wallRight": 76.66666666666667,
+      "goalLineLeft": null,
+      "goalLineRight": null,
+      "goalTeamLeft": null,
+      "goalTeamRight": null,
+      "midX": 30.416666666666664,
+      "anchors": [
+        {
+          "x": 30.416666666666668,
+          "y": 20.833333333333332
+        },
+        {
+          "x": 30.416666666666664,
+          "y": 4.166666666666667
+        },
+        {
+          "x": 30.416666666666668,
+          "y": 20.833333333333332
+        },
+        {
+          "x": 88.75,
+          "y": 20.833333333333332
+        },
+        {
+          "x": -27.916666666666668,
+          "y": 20.833333333333332
+        },
+        {
+          "x": -15.833333333333334,
+          "y": 9.416666666666666
+        },
+        {
+          "x": 76.66666666666667,
+          "y": 9.416666666666666
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ]
+    },
+    "discs": 0,
+    "joints": [
+      {
+        "type": 2,
+        "aId": 6,
+        "bId": -1,
+        "length": 0
+      }
+    ],
+    "source": "policy",
+    "decision": {
+      "keys": [
+        "grapple"
+      ],
+      "why": "policy:2",
+      "source": "policy"
+    },
+    "lastRound": {
+      "id": 2,
+      "result": "unknown",
+      "reason": "draw"
+    },
+    "round": 3,
+    "calibrating": true,
+    "errors": 0,
+    "lastError": null,
+    "recorder": {
+      "enabled": true,
+      "lines": 112,
+      "maxLines": 200000,
+      "startedAt": 1797929537426,
+      "round": 3,
+      "rounds": 2,
+      "wins": 0,
+      "losses": 0,
+      "unknown": 2
+    },
+    "policy": {
+      "loaded": true,
+      "steps": 1886,
+      "error": null
+    },
+    "uptimeMs": 633755
+  }
+}
